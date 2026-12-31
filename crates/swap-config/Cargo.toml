@@ -1,0 +1,10 @@
+[package]
+name = "swap-config"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+swap-core.workspace = true
+toml = "0.9"

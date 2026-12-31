@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "apps/swapskreen", "tools/fake-game", "tools/swap-bench"]
+members = ["crates/*", "apps/swapskreen", "apps/swap-hook", "tools/fake-game", "tools/swap-bench"]
 
 [workspace.package]
 version = "0.1.0"

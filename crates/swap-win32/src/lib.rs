@@ -7,7 +7,9 @@ pub mod focus;
 pub mod input;
 pub mod monitor;
 pub mod process;
+pub mod surface;
 pub mod switcher;
+pub mod user_input;
 pub mod window;
 
 /// Coordenadas físicas reales en cada monitor. Llamar una vez, antes de crear ventanas.

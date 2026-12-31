@@ -89,7 +89,8 @@ pub fn list() -> Vec<WindowInfo> {
     all.into_iter().filter_map(describe).collect()
 }
 
-fn describe(hwnd: isize) -> Option<WindowInfo> {
+/// `None` si no es una ventana visible con título.
+pub fn describe(hwnd: isize) -> Option<WindowInfo> {
     let h = HWND(hwnd as _);
     if !unsafe { IsWindowVisible(h) }.as_bool() || is_cloaked(h) {
         return None;

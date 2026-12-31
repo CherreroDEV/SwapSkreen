@@ -58,6 +58,50 @@ pub fn is_elevated(pid: u32) -> Option<bool> {
     Some(info.TokenIsElevated != 0)
 }
 
+/// Avisa una vez, desde otro hilo, cuando termina el proceso. No consume CPU mientras espera.
+pub fn on_exit(pid: u32, notify: impl FnOnce() + Send + 'static) {
+    let _ = std::thread::Builder::new().stack_size(64 * 1024).spawn(move || {
+        unsafe {
+            if let Ok(h) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+                let h = Owned(h);
+                WaitForSingleObject(h.0, INFINITE);
+            } else if started_at(pid).is_some() {
+                return; // existe, pero no se deja vigilar
+            }
+        }
+        notify();
+    });
+}
+
+/// Procesos padre, del más cercano al más lejano, con el nombre de su ejecutable.
+pub fn ancestors(pid: u32) -> Vec<(u32, String)> {
+    use windows::Win32::System::Diagnostics::ToolHelp::*;
+    let mut parents = std::collections::HashMap::new();
+    unsafe {
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return Vec::new() };
+        let snap = Owned(snap);
+        let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut more = Process32FirstW(snap.0, &mut e).is_ok();
+        while more {
+            parents.insert(e.th32ProcessID, (e.th32ParentProcessID, crate::monitor::from_wide(&e.szExeFile)));
+            more = Process32NextW(snap.0, &mut e).is_ok();
+        }
+    }
+    let mut out = Vec::new();
+    let (mut child, mut born) = (pid, started_at(pid).unwrap_or(u64::MAX));
+    while let Some(parent) = parents.get(&child).map(|p| p.0).filter(|p| *p != 0) {
+        // Un «padre» más joven que su hijo es otro proceso que heredó el PID.
+        let Some((_, name)) = parents.get(&parent) else { break };
+        let start = started_at(parent).unwrap_or(0);
+        if start > born || out.len() > 32 {
+            break;
+        }
+        out.push((parent, name.clone()));
+        (child, born) = (parent, start.max(1));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -68,6 +112,12 @@ mod tests {
         assert!(started_at(me).unwrap() > 0);
         assert!(exe_name(me).unwrap().ends_with(".exe"));
         assert!(is_elevated(me).is_some());
+    }
+
+    #[test]
+    fn own_parent_is_first_ancestor() {
+        let a = ancestors(std::process::id());
+        assert!(a[0].1.to_lowercase().contains("cargo"), "{a:?}");
     }
 
     #[test]

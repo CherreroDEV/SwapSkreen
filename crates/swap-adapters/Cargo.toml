@@ -1,0 +1,12 @@
+[package]
+name = "swap-adapters"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+sha2 = "0.10"
+similar = "2"
+swap-config.workspace = true
+swap-ipc.workspace = true

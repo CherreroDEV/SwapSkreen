@@ -1,0 +1,220 @@
+//! Superficies: ventana, pestaña y panel, leídos por UI Automation.
+//!
+//! Formato: `w<hwnd>` o `w<hwnd>/<pestaña>/<panel>`, con los identificadores de UIA.
+use crate::monitor::Rect;
+use crate::{input, window};
+use std::time::Duration;
+use windows::Win32::Foundation::HWND;
+use windows::Win32::System::Com::*;
+use windows::Win32::System::Ole::*;
+use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::UI::Accessibility::*;
+use windows::core::{BSTR, Result};
+
+const TERMINAL_CLASS: &str = "CASCADIA_HOSTING_WINDOW_CLASS";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pane {
+    pub surface: String,
+    pub rect: Rect,
+    pub focused: bool,
+}
+
+/// Lo que se ve ahora mismo en una ventana.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct View {
+    pub hwnd: isize,
+    /// Paneles de la pestaña activa. Vacío si no es Windows Terminal.
+    pub panes: Vec<Pane>,
+}
+
+pub fn of_window(hwnd: isize) -> String {
+    format!("w{hwnd}")
+}
+
+pub fn hwnd_of(surface: &str) -> Option<isize> {
+    surface.strip_prefix('w')?.split('/').next()?.parse().ok()
+}
+
+impl View {
+    pub fn focused(&self) -> Option<String> {
+        match &self.panes[..] {
+            [] => Some(of_window(self.hwnd)),
+            // Con la paleta de órdenes abierta, ningún panel dice tener el foco.
+            [one] => Some(one.surface.clone()),
+            many => many.iter().find(|p| p.focused).map(|p| p.surface.clone()),
+        }
+    }
+
+    pub fn visible(&self) -> Vec<String> {
+        self.panes.iter().map(|p| p.surface.clone()).chain([of_window(self.hwnd)]).collect()
+    }
+
+    pub fn at(&self, x: i32, y: i32) -> Option<String> {
+        if self.panes.is_empty() {
+            return Some(of_window(self.hwnd));
+        }
+        self.panes.iter().find(|p| p.rect.contains(x, y)).map(|p| p.surface.clone())
+    }
+}
+
+/// Hasta dónde se pudo llegar al activar una superficie.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reached {
+    Pane,
+    Tab,
+    Window,
+}
+
+/// Usar siempre desde el hilo que lo creó.
+pub struct Uia {
+    api: IUIAutomation,
+    tabs: IUIAutomationCondition,
+    panes: IUIAutomationCondition,
+}
+
+impl Uia {
+    pub fn new() -> Result<Uia> {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let api: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
+            // Una ventana colgada no puede bloquear más que esto.
+            if let Ok(v2) = windows::core::Interface::cast::<IUIAutomation2>(&api) {
+                v2.SetConnectionTimeout(500)?;
+                v2.SetTransactionTimeout(500)?;
+            }
+            let tabs = api.CreatePropertyCondition(
+                UIA_ControlTypePropertyId, &VARIANT::from(UIA_TabItemControlTypeId.0))?;
+            let panes = api.CreatePropertyCondition(
+                UIA_ClassNamePropertyId, &VARIANT::from(BSTR::from("TermControl")))?;
+            Ok(Uia { api, tabs, panes })
+        }
+    }
+
+    pub fn view(&self, hwnd: isize) -> View {
+        let panes = if window::class(hwnd) == TERMINAL_CLASS {
+            self.terminal_panes(hwnd).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        View { hwnd, panes }
+    }
+
+    fn terminal_panes(&self, hwnd: isize) -> Result<Vec<Pane>> {
+        unsafe {
+            let root = self.api.ElementFromHandle(HWND(hwnd as _))?;
+            let tab = all(&root, &self.tabs)?
+                .into_iter()
+                .find(|t| selection(t).is_ok_and(|s| s.CurrentIsSelected().is_ok_and(|b| b.as_bool())))
+                .and_then(|t| runtime_id(&t).ok())
+                .unwrap_or_else(|| "-".into());
+            all(&root, &self.panes)?
+                .into_iter()
+                .map(|p| {
+                    Ok(Pane {
+                        surface: format!("w{hwnd}/{tab}/{}", runtime_id(&p)?),
+                        rect: p.CurrentBoundingRectangle()?.into(),
+                        focused: p.CurrentHasKeyboardFocus()?.as_bool(),
+                    })
+                })
+                .collect()
+        }
+    }
+
+    /// Selecciona pestaña y panel. No trae la ventana al frente.
+    pub fn activate(&self, surface: &str) -> Reached {
+        let parts: Vec<&str> = surface.split('/').collect();
+        let (Some(hwnd), [_, tab, pane]) = (hwnd_of(surface), &parts[..]) else { return Reached::Window };
+        self.try_activate(hwnd, tab, pane).unwrap_or(Reached::Window)
+    }
+
+    fn try_activate(&self, hwnd: isize, tab: &str, pane: &str) -> Result<Reached> {
+        unsafe {
+            let root = self.api.ElementFromHandle(HWND(hwnd as _))?;
+            if *tab != *"-" {
+                let found = all(&root, &self.tabs)?
+                    .into_iter()
+                    .find(|t| runtime_id(t).is_ok_and(|id| id == tab));
+                // Se cerró o se movió: mejor no elegir ninguna que elegir mal.
+                let Some(found) = found else { return Ok(Reached::Window) };
+                let s = selection(&found)?;
+                if !s.CurrentIsSelected()?.as_bool() {
+                    s.Select()?;
+                }
+            }
+            let mut target = None;
+            input::wait_while(Duration::from_millis(400), || {
+                target.is_none()
+                    && all(&root, &self.panes).is_ok_and(|v| {
+                        !v.iter().any(|p| runtime_id(p).is_ok_and(|id| id == pane))
+                    })
+            });
+            for p in all(&root, &self.panes)? {
+                if runtime_id(&p)? == pane {
+                    target = Some(p);
+                }
+            }
+            let Some(target) = target else { return Ok(Reached::Tab) };
+            target.SetFocus()?;
+            Ok(Reached::Pane)
+        }
+    }
+}
+
+unsafe fn all(root: &IUIAutomationElement, cond: &IUIAutomationCondition) -> Result<Vec<IUIAutomationElement>> {
+    unsafe {
+        let found = root.FindAll(TreeScope_Descendants, cond)?;
+        (0..found.Length()?).map(|i| found.GetElement(i)).collect()
+    }
+}
+
+unsafe fn selection(e: &IUIAutomationElement) -> Result<IUIAutomationSelectionItemPattern> {
+    unsafe { e.GetCurrentPatternAs(UIA_SelectionItemPatternId) }
+}
+
+unsafe fn runtime_id(e: &IUIAutomationElement) -> Result<String> {
+    unsafe {
+        let array = e.GetRuntimeId()?;
+        let mut out = Vec::new();
+        let upper = SafeArrayGetUBound(array, 1);
+        if let Ok(upper) = upper {
+            for i in 0..=upper {
+                let mut v = 0i32;
+                if SafeArrayGetElement(array, &i, &mut v as *mut _ as *mut _).is_ok() {
+                    out.push(v.to_string());
+                }
+            }
+        }
+        let _ = SafeArrayDestroy(array);
+        upper.map(|_| out.join("."))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pane(n: i32, focused: bool) -> Pane {
+        let rect = Rect { left: n * 100 - 1920, top: 0, right: n * 100 - 1820, bottom: 100 };
+        Pane { surface: format!("w5/t/{n}"), rect, focused }
+    }
+
+    #[test]
+    fn split_view_reports_focus_and_position() {
+        let v = View { hwnd: 5, panes: vec![pane(0, false), pane(1, true)] };
+        assert_eq!(v.focused().unwrap(), "w5/t/1");
+        assert_eq!(v.at(-1900, 5).unwrap(), "w5/t/0");
+        assert_eq!(v.at(500, 5), None);
+        assert_eq!(v.visible(), ["w5/t/0", "w5/t/1", "w5"]);
+        let unfocused = View { hwnd: 5, panes: vec![pane(0, false), pane(1, false)] };
+        assert_eq!(unfocused.focused(), None);
+    }
+
+    #[test]
+    fn plain_window_is_its_own_surface() {
+        let v = View { hwnd: 7, panes: vec![] };
+        assert_eq!(v.focused().unwrap(), "w7");
+        assert_eq!(hwnd_of("w7/a/b"), Some(7));
+        assert_eq!(hwnd_of("nada"), None);
+    }
+}

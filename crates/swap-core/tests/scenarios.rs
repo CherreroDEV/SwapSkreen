@@ -812,3 +812,62 @@ fn events_during_a_switch_never_start_another() {
     assert_eq!(s.returns().len(), 1);
     assert_eq!(s.jumps(), 1);
 }
+
+// ---- Reglas que otra condición podría tapar (halladas rompiendo el motor a propósito) ----
+
+#[test]
+fn provisional_agent_behind_does_not_jump_either() {
+    for mode in [Mode::Adaptive, Mode::All, Mode::Immediate] {
+        let mut s = Sim::mode(mode);
+        s.cmd(Command::SetAgentEnabled { agent: id("B"), enabled: false });
+        s.ask("A", "r1");
+        s.key(KeyKind::Answer);
+        s.focus("B"); // A ya no está en la superficie activa
+        s.wait(20 * 60_000);
+        assert_eq!((s.state("A"), s.jumps()), (BusyProvisional, 0), "{mode:?}");
+    }
+}
+
+#[test]
+fn terminal_visible_behind_another_app_is_not_read() {
+    let mut s = Sim::default();
+    s.done("A");
+    s.ev(Event::Context { place: Place::Away, focused: None, visible: vec![at("A"), at("B")] });
+    for _ in 0..10 {
+        s.input();
+        s.wait(10_000);
+    }
+    assert_eq!(s.state("A"), DoneUnread);
+}
+
+#[test]
+fn manual_return_is_not_fought_in_all_mode() {
+    let mut s = Sim::playing(Settings { mode: Mode::All, ..Settings::default() });
+    s.focus("A");
+    s.wait(10 * 60_000);
+    assert_eq!(s.jumps(), 1);
+}
+
+#[test]
+fn typing_blocks_every_mode() {
+    for mode in [Mode::Adaptive, Mode::All, Mode::Immediate] {
+        let mut s = Sim::mode(mode);
+        s.sig("B", Signal::SessionEnded);
+        s.prompt("A");
+        for _ in 0..20 {
+            s.wait(300);
+            s.key(KeyKind::Other);
+        }
+        s.wait(4_999);
+        assert_eq!(s.jumps(), 0, "{mode:?}");
+    }
+}
+
+#[test]
+fn prompt_while_locked_does_not_jump() {
+    let mut s = Sim::default();
+    s.ev(Event::Locked(true));
+    s.sig("A", Signal::PromptSubmitted); // p. ej. una tarea programada
+    s.wait(60_000);
+    assert_eq!(s.jumps(), 0);
+}

@@ -57,6 +57,7 @@ pub struct ReturnReport {
 }
 
 const CALM: Duration = Duration::from_millis(300);
+const RECHECK: Duration = Duration::from_millis(20);
 const RELEASE: Duration = Duration::from_millis(1500);
 
 #[derive(Clone, Debug)]
@@ -108,6 +109,16 @@ impl Pair {
     }
 
     pub fn to_dev(&self, pause: &PauseStrategy, airlock: &Airlock) -> Result<ReturnReport, SwitchError> {
+        self.to_dev_with(pause, airlock, || {})
+    }
+
+    /// `prepare` se ejecuta con la esclusa cerrada: sirve para elegir pestaña y panel sin que se vea.
+    pub fn to_dev_with(
+        &self,
+        pause: &PauseStrategy,
+        airlock: &Airlock,
+        prepare: impl FnOnce(),
+    ) -> Result<ReturnReport, SwitchError> {
         self.validate()?;
         let in_game = || window::foreground() == self.game.hwnd;
         if !in_game() {
@@ -131,7 +142,12 @@ impl Pair {
         let result = airlock
             .wait_calm(CALM)
             .map_err(|_| SwitchError::UserMoved)
-            .and_then(|calm| {
+            .and_then(|mut calm| {
+                prepare();
+                // Pudo pulsarse algo mientras se elegía el panel.
+                let after = airlock.wait_calm(RECHECK).map_err(|_| SwitchError::UserMoved)?;
+                calm.absorbed = after.absorbed;
+                calm.waited += after.waited;
                 // Delante está nuestra propia ventana, no el juego.
                 let to_dev = focus::bring_to_front(self.dev.hwnd, false).map_err(SwitchError::Focus)?;
                 Ok(ReturnReport { to_airlock, to_dev, calm })
@@ -139,6 +155,25 @@ impl Pair {
         airlock.leave();
         result
     }
+}
+
+/// Trae al frente una ventana del monitor objetivo cuando no se sale de un juego.
+pub fn focus_single(target: &WindowInfo, monitor: &Monitor) -> Result<Rung, SwitchError> {
+    let own_elevated = process::is_elevated(std::process::id()) == Some(true);
+    if !own_elevated && target.elevated != Some(false) {
+        return Err(SwitchError::Elevated);
+    }
+    if !target.minimized && target.monitor != monitor.handle {
+        return Err(SwitchError::WrongMonitor);
+    }
+    let origin = window::foreground();
+    if !input::wait_while(RELEASE, input::any_key_down) {
+        return Err(SwitchError::KeysHeld);
+    }
+    if window::foreground() != origin {
+        return Err(SwitchError::UserMoved);
+    }
+    focus::bring_to_front(target.window.hwnd, true).map_err(SwitchError::Focus)
 }
 
 fn check(dev: &WindowInfo, game: &WindowInfo, target: isize, own_elevated: bool) -> Result<(), SwitchError> {
