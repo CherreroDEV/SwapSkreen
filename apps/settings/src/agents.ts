@@ -10,7 +10,7 @@ const SOURCES: Record<string, string> = { "claude-code": "Claude Code", codex: "
 
 const DESKTOP: Record<string, string> = {
   "claude-chat": "Lee en su ventana si está respondiendo. Activa su modo de accesibilidad.",
-  "chatgpt-chat": "Sus tareas ya llegan por los hooks de Codex: instálalos abajo.",
+  "chatgpt-chat": "Solo el chat normal. «Trabaja con Codex» llega por los hooks de Codex, abajo.",
 };
 
 let list: HTMLElement | null = null;
@@ -59,12 +59,12 @@ export function refreshAgents(app: App): void {
     ...app.config.desktop_agents.filter((d) => d.detection !== "enter_visual").map((d) =>
       h("div", { className: "card line" }, h("span", { className: "dot" }),
         h("div", { className: "grow dim" }, d.name, h("small", {}, DESKTOP[d.id] ?? d.exe)),
-        d.id === "claude-chat"
+        d.id in DESKTOP
           ? h("label", { className: "line" }, "Seguir", check(d.enabled, (v) => void app.save((c) => {
               const mine = c.desktop_agents.find((o) => o.id === d.id);
               if (mine) mine.enabled = v;
             })))
-          : h("span", { className: "badge" }, d.id === "chatgpt-chat" ? "Con los hooks de Codex" : "Sin lector para esta app"))));
+          : h("span", { className: "badge" }, "Sin lector para esta app"))));
 }
 
 function generic(app: App): HTMLElement[] {

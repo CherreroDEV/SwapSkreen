@@ -122,6 +122,22 @@ pub fn claude_page(url: &str) -> Option<Page> {
     })
 }
 
+/// Qué modo muestra ChatGPT Desktop. Su dirección interna no cambia, pero el botón de modo lo nombra
+/// («Cambiar de modo, modo actual: ChatGPT»). Con la barra lateral oculta queda el cuadro de texto.
+/// Si las dos señales se contradicen, manda el silencio: Codex ya avisa por sus hooks.
+pub fn chatgpt_page(mode: Option<&str>, field: Option<&str>) -> Option<Page> {
+    let is_chat = |name: &str| {
+        let n = name.trim().to_lowercase();
+        ["pregunta a chatgpt", "pregunta lo que quieras", "ask chatgpt", "ask anything", "message chatgpt"].contains(&n.as_str())
+    };
+    let by_mode = mode.map(|m| m.rsplit(':').next().unwrap_or("").trim().eq_ignore_ascii_case("chatgpt"));
+    match (by_mode, field.map(is_chat)) {
+        (Some(true), Some(true) | None) | (None, Some(true)) => Some(Page::Chat(String::new())),
+        (None, None) => None,
+        _ => Some(Page::Other),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -182,6 +198,25 @@ mod tests {
         assert_eq!(t.step(2, chat("c", true)), [AlreadyWorking], "no se vio empezar");
         assert_eq!(t.step(3, None), [Closed]);
         assert_eq!(t.step(4, None), []);
+    }
+
+    #[test]
+    fn chatgpt_modes() {
+        let chat = Some(Page::Chat(String::new()));
+        let (gpt, codex) = (Some("Cambiar de modo, modo actual: ChatGPT"), Some("Cambiar de modo, modo actual: Codex"));
+        assert_eq!(chatgpt_page(gpt, Some("Pregunta a ChatGPT")), chat);
+        assert_eq!(chatgpt_page(Some("Switch mode, current mode: ChatGPT"), None), chat);
+        assert_eq!(chatgpt_page(None, Some("Pregunta a ChatGPT")), chat, "barra lateral oculta");
+        for (mode, field) in [
+            (codex, Some("Trabaja con Codex")),
+            (codex, None),
+            (None, Some("¿Qué quieres hacer?")),
+            (gpt, Some("Trabaja con Codex")), // contradictorio
+            (codex, Some("Pregunta a ChatGPT")),
+        ] {
+            assert_eq!(chatgpt_page(mode, field), Some(Page::Other), "{mode:?} {field:?}");
+        }
+        assert_eq!(chatgpt_page(None, None), None, "todavía no se lee");
     }
 
     #[test]

@@ -3,7 +3,7 @@ use crate::log::log;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use swap_adapters::desktop::{Change, Reading, Tracker, claude_page};
+use swap_adapters::desktop::{Change, Reading, Tracker, chatgpt_page, claude_page};
 use swap_adapters::title;
 use swap_config::{DesktopAgent, Detection};
 use swap_core::Layer;
@@ -32,9 +32,26 @@ pub struct Update {
     pub layer: Layer,
 }
 
-/// Solo se siguen por UIA las que tienen lectura comprobada. ChatGPT Desktop llega por los hooks de Codex.
+type Reader = fn(&Uia, isize) -> Reading;
+
+/// Lector de cada aplicación conocida.
+fn reader(id: &str) -> Option<Reader> {
+    match id {
+        "claude-chat" => Some(|uia, hwnd| match uia.web_page(hwnd, "https://claude.ai") {
+            Some(p) => Reading { page: claude_page(&p.url), working: p.stop },
+            None => Reading { page: None, working: false },
+        }),
+        // Solo el chat normal: «Trabaja con Codex» ya llega por sus hooks.
+        "chatgpt-chat" => Some(|uia, hwnd| match uia.mode_page(hwnd) {
+            Some(p) => Reading { page: chatgpt_page(p.mode.as_deref(), p.field.as_deref()), working: p.stop },
+            None => Reading { page: None, working: false },
+        }),
+        _ => None,
+    }
+}
+
 pub fn supported(a: &DesktopAgent) -> bool {
-    a.enabled && a.detection == Detection::Uia && a.id == "claude-chat"
+    a.enabled && a.detection == Detection::Uia && reader(&a.id).is_some()
 }
 
 /// Al poner el indicador devuelto a `false`, el hilo termina.
@@ -59,16 +76,13 @@ pub fn start(agents: Vec<DesktopAgent>, send: impl Fn(Update) + Send + 'static) 
                     *look_at = Instant::now() + Duration::from_secs(5);
                     *found = main_window(&a.exe);
                 }
-                let Some(w) = *found else { continue };
+                let (Some(w), Some(read)) = (*found, reader(&a.id)) else { continue };
                 let gone = !w.is_valid();
                 // Para empezar una respuesta hay que estar delante; lo demás no hace falta mirarlo.
                 if !gone && !tracker.working() && window::foreground() != w.hwnd {
                     continue;
                 }
-                let reading = (!gone).then(|| match uia.web_page(w.hwnd, "https://claude.ai") {
-                    Some(p) => Reading { page: claude_page(&p.url), working: p.stop },
-                    None => Reading { page: None, working: false },
-                });
+                let reading = (!gone).then(|| read(&uia, w.hwnd));
                 let changes = tracker.step(now, reading);
                 *look_at = Instant::now() + pause_after(tracker);
                 if gone {
@@ -83,6 +97,36 @@ pub fn start(agents: Vec<DesktopAgent>, send: impl Fn(Update) + Send + 'static) 
         }
     });
     on
+}
+
+/// Diagnóstico: qué se reconoce ahora en cada aplicación, sin mostrar su contenido.
+pub fn describe() -> Result<(), String> {
+    use swap_adapters::desktop::Page;
+    let uia = Uia::new().map_err(|e| e.to_string())?;
+    for (id, name, exe) in [("claude-chat", "Claude Desktop", "claude.exe"), ("chatgpt-chat", "ChatGPT Desktop", "ChatGPT.exe")] {
+        let (Some(w), Some(read)) = (main_window(exe), reader(id)) else {
+            println!("{name}: no está abierto");
+            continue;
+        };
+        let mut r = read(&uia, w.hwnd);
+        // La primera consulta despierta su accesibilidad.
+        for _ in 0..10 {
+            if r.page.is_some() {
+                break;
+            }
+            std::thread::sleep(TICK);
+            r = read(&uia, w.hwnd);
+        }
+        let t = Instant::now();
+        read(&uia, w.hwnd);
+        let page = match r.page {
+            Some(Page::Chat(_)) => "chat",
+            Some(Page::Other) => "otra sección (no se sigue por aquí)",
+            None => "no se reconoce",
+        };
+        println!("{name}: {page}; respondiendo: {}; {} ms por consulta", if r.working { "sí" } else { "no" }, t.elapsed().as_millis());
+    }
+    Ok(())
 }
 
 /// La ventana principal, nunca una flotante.

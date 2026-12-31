@@ -92,6 +92,17 @@ pub struct Uia {
     panes: IUIAutomationCondition,
     pages: IUIAutomationCondition,
     stop: IUIAutomationCondition,
+    mode: IUIAutomationCondition,
+    edits: IUIAutomationCondition,
+}
+
+/// Lo que identifica el modo de ChatGPT Desktop.
+pub struct ModePage {
+    /// Texto del botón que cambia de modo.
+    pub mode: Option<String>,
+    /// Nombre del cuadro de texto principal. Nunca su contenido.
+    pub field: Option<String>,
+    pub stop: bool,
 }
 
 /// Página que muestra una aplicación basada en Chromium.
@@ -128,7 +139,14 @@ impl Uia {
             let button = api.CreatePropertyCondition(
                 UIA_ControlTypePropertyId, &VARIANT::from(UIA_ButtonControlTypeId.0))?;
             let stop = api.CreateAndCondition(&button, &names)?;
-            Ok(Uia { api, tabs, panes, pages, stop })
+            let part = |text: &str| {
+                api.CreatePropertyConditionEx(
+                    UIA_NamePropertyId, &VARIANT::from(BSTR::from(text)), PropertyConditionFlags_MatchSubstring)
+            };
+            let mode = api.CreateAndCondition(&button, &api.CreateOrCondition(&part("modo actual:")?, &part("current mode:")?)?)?;
+            let edits = api.CreatePropertyCondition(
+                UIA_ControlTypePropertyId, &VARIANT::from(UIA_EditControlTypeId.0))?;
+            Ok(Uia { api, tabs, panes, pages, stop, mode, edits })
         }
     }
 
@@ -152,6 +170,19 @@ impl Uia {
             })?;
             let stop = all(&root, &self.stop).ok()?;
             Some(WebPage { url, stop: !stop.is_empty() })
+        }
+    }
+
+    /// Como `web_page`, para una aplicación que no cambia de dirección al cambiar de modo.
+    pub fn mode_page(&self, hwnd: isize) -> Option<ModePage> {
+        unsafe {
+            let root = self.api.ElementFromHandle(HWND(hwnd as _)).ok()?;
+            let name = |e: &IUIAutomationElement| e.CurrentName().ok().map(|n| String::from_utf16_lossy(&n));
+            let mode = all(&root, &self.mode).ok()?.first().and_then(name);
+            // El último: los anteriores son buscadores y campos de la barra lateral.
+            let field = all(&root, &self.edits).ok()?.last().and_then(name);
+            let stop = !all(&root, &self.stop).ok()?.is_empty();
+            Some(ModePage { mode, field, stop })
         }
     }
 

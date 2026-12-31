@@ -21,6 +21,7 @@ const USAGE: &str = "Uso:
   swapskreen run [--game <texto>]     vigila a los agentes y cambia de ventana
   swapskreen shortcut <archivo>       qué se sabe de un .exe, .lnk o .url antes de abrirlo
   swapskreen status                   estado de la instancia en marcha
+  swapskreen chats                    qué se reconoce en Claude y ChatGPT Desktop
   swapskreen monitors | windows       lista monitores o ventanas
   swapskreen hooks diff <claude|codex>
   swapskreen hooks install <claude|codex> --yes
@@ -41,6 +42,7 @@ pub fn cli() {
         ["monitors"] => print_monitors(),
         ["windows"] => print_windows(),
         ["status"] => status(),
+        ["chats"] => desktop::describe(),
         ["run"] => run(None, false),
         ["run", "--game", text] => run(Some(text), false),
         ["shortcut", path] => swap_win32::launch::inspect(std::path::Path::new(path)).map(|t| println!("{t:#?}")),
