@@ -36,6 +36,8 @@ Estado: **aprobado**
 
 **Con el juego delante, la ventana del agente queda tapada**, y una app basada en Chromium puede dejar de actualizarse. Si pasa, no se vería el final. Se prueba **antes de escribir el adaptador**. Alternativas: vigilar el título o consultar la app más despacio. Si ninguna sirve, esa app tendrá solo seguimiento cuando esté visible, y se dirá claramente.
 
+**Primer ensayo con Claude Desktop** (ventana cubierta del todo durante 14 s): el árbol sigue legible, 536 elementos, «Detener» se ve en 14 de 14 consultas y buscarlo cuesta 15 ms. **Falta lo decisivo:** ver desaparecer «Detener» con la ventana tapada. En ese ensayo el contenido no cambiaba ni a la vista.
+
 ## Hitos
 
 Un commit y `push` por bloque verificado, en `fase-4-uia-pulido`.
