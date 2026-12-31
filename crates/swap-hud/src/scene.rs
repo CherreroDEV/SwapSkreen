@@ -160,7 +160,7 @@ fn dot(s: &mut Scene, x: f32, y: f32, a: &AgentRow, pulse: bool) {
 
 pub fn hud(h: &HudState, now: Ms, pulse: bool) -> Scene {
     match &h.phase {
-        PhaseView::Prewarn { who, asks, until, total } => prewarn(who, *asks, now, *until, *total),
+        PhaseView::Prewarn { who, asks, until, total, keys } => prewarn(who, *asks, now, *until, *total, keys),
         _ if h.collapsed => pill(h, now, pulse),
         _ => full(h, now, pulse),
     }
@@ -170,15 +170,15 @@ fn fraction(now: Ms, until: Ms, total: Ms) -> f32 {
     until.saturating_sub(now) as f32 / total.max(1) as f32
 }
 
-fn prewarn(who: &str, asks: bool, now: Ms, until: Ms, total: Ms) -> Scene {
+fn prewarn(who: &str, asks: bool, now: Ms, until: Ms, total: Ms, keys: &[String; 2]) -> Scene {
     let mut s = Scene { w: 400.0, ..Scene::default() };
     let (what, c) = if asks { ("pide permiso", AMBER) } else { ("ha terminado", GREEN) };
     s.items.push(Item::Dot { x: 22.0, y: 25.0, r: 6.0, color: c, hollow: false });
     s.text(bx(38.0, 12.0, 350.0, 26.0), format!("{who} {what}"), 15.0, INK, Font::Bold, Align::Left);
     s.text(bx(38.0, 36.0, 350.0, 20.0), "Vuelvo a su ventana en un momento", 12.0, DIM, Font::Text, Align::Left);
     s.bar(64.0, fraction(now, until, total), c);
-    s.button(bx(PAD, 78.0, 184.0, 32.0), "Posponer  (Ctrl+Alt+Z)", BUTTON, Action::Postpone);
-    s.button(bx(204.0, 78.0, 184.0, 32.0), "Sin pausar  (Ctrl+Alt+X)", BUTTON, Action::ReturnNoPause);
+    s.button(bx(PAD, 78.0, 184.0, 32.0), &format!("Posponer  ({})", keys[0]), BUTTON, Action::Postpone);
+    s.button(bx(204.0, 78.0, 184.0, 32.0), &format!("Sin pausar  ({})", keys[1]), BUTTON, Action::ReturnNoPause);
     s.finish(122.0)
 }
 
@@ -434,10 +434,10 @@ mod tests {
 
     #[test]
     fn prewarn_shows_only_its_two_buttons() {
-        let phase = PhaseView::Prewarn { who: "claude".into(), asks: true, until: 9, total: 9 };
+        let phase = PhaseView::Prewarn { who: "claude".into(), asks: true, until: 9, total: 9, keys: ["F1".into(), "F2".into()] };
         let s = hud(&HudState { phase, collapsed: true, ..HudState::default() }, 0, false);
         assert_eq!(actions(&s), [&Action::Postpone, &Action::ReturnNoPause]);
-        assert!(texts(&s).contains("pide permiso"));
+        assert!(texts(&s).contains("pide permiso") && texts(&s).contains("(F2)"));
     }
 
     #[test]

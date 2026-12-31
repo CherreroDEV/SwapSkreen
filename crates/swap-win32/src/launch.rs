@@ -59,7 +59,7 @@ pub fn inspect(path: &Path) -> Result<Target, String> {
         }
         "url" => {
             let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-            let url = url_of(&String::from_utf8_lossy(&bytes))?;
+            let url = url_of(&decode(&bytes))?;
             let dir = match steam_id(&url) {
                 Some(id) => steam_dir(id),
                 None => epic_app(&url).and_then(|app| epic_dir(&app)),
@@ -95,6 +95,23 @@ pub fn open(path: &Path) -> Result<(), String> {
     })
 }
 
+/// Abre `exe` como administrador. Windows pide confirmación; bloquea hasta que se responde.
+pub fn open_as_admin(exe: &Path, args: &str) -> Result<(), String> {
+    let (file, args) = (HSTRING::from(exe), HSTRING::from(args));
+    com(|| unsafe {
+        let mut info = SHELLEXECUTEINFOW {
+            cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+            fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+            lpVerb: w!("runas"),
+            lpFile: PCWSTR(file.as_ptr()),
+            lpParameters: PCWSTR(args.as_ptr()),
+            nShow: SW_SHOWNORMAL.0,
+            ..Default::default()
+        };
+        ShellExecuteExW(&mut info).map_err(|e| e.message())
+    })
+}
+
 fn extension(path: &Path) -> String {
     path.extension().unwrap_or_default().to_string_lossy().to_lowercase()
 }
@@ -109,6 +126,18 @@ fn read_link(path: &Path) -> windows::core::Result<(Option<PathBuf>, String)> {
         let _ = link.GetArguments(&mut args);
         let target = crate::monitor::from_wide(&target);
         Ok(((!target.is_empty()).then(|| target.into()), crate::monitor::from_wide(&args)))
+    }
+}
+
+/// Algunos lanzadores guardan el `.url` en UTF-16.
+fn decode(bytes: &[u8]) -> String {
+    match bytes {
+        [0xff, 0xfe, rest @ ..] => {
+            let units: Vec<u16> = rest.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).collect();
+            String::from_utf16_lossy(&units)
+        }
+        [0xef, 0xbb, 0xbf, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
+        _ => String::from_utf8_lossy(bytes).into_owned(),
     }
 }
 
@@ -275,6 +304,14 @@ mod tests {
         for bad in ["URL=https://example.com", "URL=file:///C:/x.bat", "URL=javascript:x", "URL=", "nada", "URL=C:\\x.exe"] {
             assert!(url_of(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn reads_utf16_shortcuts() {
+        let text = "[InternetShortcut]\r\nURL=steam://run/7\r\n";
+        let wide: Vec<u8> = [0xff, 0xfe].into_iter().chain(text.encode_utf16().flat_map(u16::to_le_bytes)).collect();
+        assert_eq!(url_of(&decode(&wide)).unwrap(), "steam://run/7");
+        assert_eq!(url_of(&decode(text.as_bytes())).unwrap(), "steam://run/7");
     }
 
     #[test]

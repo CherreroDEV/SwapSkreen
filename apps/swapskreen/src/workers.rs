@@ -2,6 +2,7 @@
 use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant};
 use swap_win32::airlock::Airlock;
+use swap_win32::input::KeyCombo;
 use swap_win32::monitor::Monitor;
 use swap_win32::surface::{self, Reached, Uia, View};
 use swap_win32::switcher::{self, Pair, PauseStrategy, SwitchError};
@@ -56,19 +57,22 @@ pub fn observer(out: impl Fn(Seen) + Send + 'static) -> Sender<Look> {
 }
 
 pub enum Job {
-    ToGame { game: WindowRef },
+    /// `resume`: tecla que quita la pausa y espera previa, con el juego ya delante.
+    ToGame { game: WindowRef, resume: Option<(KeyCombo, Duration)> },
     ToDev { surface: String, game: Option<WindowRef>, pause: PauseStrategy },
 }
 
 pub struct Switched {
     pub result: Result<String, String>,
+    /// Se envió la tecla que quita la pausa.
+    pub resumed: bool,
     /// Vista de la terminal al terminar un regreso.
     pub view: Option<View>,
 }
 
 /// `ready` recibe el HWND de la esclusa, para no confundirla con una ventana ajena.
-pub fn switcher(monitor: Monitor, ready: Sender<isize>, out: impl Fn(Switched) + Send + 'static) -> Sender<Job> {
-    let (tx, rx) = mpsc::channel::<Job>();
+pub fn switcher(ready: Sender<isize>, out: impl Fn(Switched) + Send + 'static) -> Sender<(Job, Monitor)> {
+    let (tx, rx) = mpsc::channel::<(Job, Monitor)>();
     std::thread::spawn(move || {
         let (uia, airlock) = match (Uia::new(), Airlock::new()) {
             (Ok(u), Ok(a)) => (u, a),
@@ -76,12 +80,13 @@ pub fn switcher(monitor: Monitor, ready: Sender<isize>, out: impl Fn(Switched) +
             (_, Err(e)) => return eprintln!("no se pudo crear la esclusa: {e}"),
         };
         let _ = ready.send(airlock.hwnd());
-        for job in rx {
+        for (job, monitor) in rx {
+            let mut resumed = false;
             let (result, view) = match job {
-                Job::ToGame { game } => (to_game(game, &monitor), None),
+                Job::ToGame { game, resume } => (to_game(game, resume, &monitor, &mut resumed), None),
                 Job::ToDev { surface, game, pause } => to_dev(&surface, game, &pause, &monitor, &uia, &airlock),
             };
-            out(Switched { result: result.map_err(|e| e.to_string()), view });
+            out(Switched { result: result.map_err(|e| e.to_string()), resumed, view });
         }
     });
     tx
@@ -91,9 +96,17 @@ fn live(w: WindowRef) -> Option<window::WindowInfo> {
     window::describe(w.hwnd).filter(|i| i.window == w)
 }
 
-fn to_game(game: WindowRef, monitor: &Monitor) -> Result<String, SwitchError> {
+fn to_game(
+    game: WindowRef,
+    resume: Option<(KeyCombo, Duration)>,
+    monitor: &Monitor,
+    resumed: &mut bool,
+) -> Result<String, SwitchError> {
     let info = live(game).ok_or(SwitchError::GameGone)?;
-    switcher::focus_single(&info, monitor).map(|_| "al juego".into())
+    switcher::focus_single(&info, monitor)?;
+    let Some((key, delay)) = resume else { return Ok("al juego".into()) };
+    *resumed = switcher::resume(&game, &key, delay);
+    Ok(if *resumed { "al juego, sin pausa" } else { "al juego; no se ha podido quitar la pausa" }.into())
 }
 
 fn to_dev(

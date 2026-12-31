@@ -126,10 +126,15 @@ pub fn menu(owner: HWND, h: &HudState) -> Option<Action> {
 
         let mut p = POINT::default();
         let _ = GetCursorPos(&mut p);
+        let before = GetForegroundWindow();
         // Sin esto, el menú no se cierra al pulsar fuera.
         let _ = SetForegroundWindow(owner);
         let id = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, p.x, p.y, None, owner, None).0;
         let _ = DestroyMenu(menu);
+        // El teclado no debe quedarse en una ventana que no lo usa.
+        if GetForegroundWindow() == owner && !before.is_invalid() {
+            let _ = SetForegroundWindow(before);
+        }
         actions.into_iter().nth((id as usize).checked_sub(1)?)
     }
 }

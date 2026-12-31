@@ -15,6 +15,8 @@ use tiny_http::{Header, Method, Request, Response};
 pub enum Incoming {
     Event(WireEvent),
     Command(Command),
+    /// Se ha vuelto a abrir la aplicación: mostrar el selector de juegos.
+    OpenLauncher,
 }
 
 /// Último estado publicado, con espera por cambios.
@@ -166,6 +168,10 @@ fn handle(shared: &Arc<Shared>, mut r: Request) {
             }
             Err(_) => reply(r, 400, r#"{"error":"orden desconocida"}"#),
         },
+        (Method::Post, "/v1/launcher") => {
+            (shared.deliver)(Incoming::OpenLauncher);
+            reply(r, 202, r#"{"accepted":true}"#)
+        }
         (Method::Get, "/v1/health") => reply(r, 200, r#"{"ok":true,"v":1}"#),
         (Method::Get, "/v1/state") => {
             let since = query.split('&').find_map(|p| p.strip_prefix("since=")).and_then(|n| n.parse().ok());

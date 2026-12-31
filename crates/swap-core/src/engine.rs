@@ -39,6 +39,8 @@ pub struct Snapshot {
 
 pub struct Engine {
     settings: Settings,
+    /// Aviso propio del juego actual.
+    prewarn_ms: Option<Ms>,
     agents: Vec<Agent>,
     now: Ms,
     phase: Phase,
@@ -66,6 +68,7 @@ impl Engine {
     pub fn new(settings: Settings, now: Ms) -> Self {
         Engine {
             settings,
+            prewarn_ms: None,
             agents: Vec::new(),
             now,
             phase: Phase::Idle,
@@ -97,6 +100,19 @@ impl Engine {
         self.evaluate_return(&mut out);
         self.evaluate_jump(&mut out);
         out
+    }
+
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// `None`: el general. Vale desde el próximo aviso.
+    pub fn set_prewarn(&mut self, ms: Option<Ms>) {
+        self.prewarn_ms = ms;
+    }
+
+    pub fn prewarn(&self) -> Ms {
+        self.prewarn_ms.unwrap_or(self.settings.prewarn_ms)
     }
 
     // ---- Entrada de eventos ----
@@ -436,10 +452,10 @@ impl Engine {
             !a.notified && stable && wanted
         });
         if let Some(agent) = next {
-            if self.settings.prewarn_ms == 0 {
+            if self.prewarn() == 0 {
                 self.go_dev(Some(agent), true, out);
             } else {
-                let until = self.now + self.settings.prewarn_ms;
+                let until = self.now + self.prewarn();
                 self.phase = Phase::Prewarn { agent: agent.clone(), until };
                 out.push(Effect::Prewarn { agent });
             }

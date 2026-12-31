@@ -1,4 +1,5 @@
-//! Juego falso sin bordes: `fake-game <x> <y> <ancho> <alto> <RRGGBB> <registro>`
+//! Juego falso sin bordes: `fake-game <x> <y> <ancho> <alto> <RRGGBB> <registro> [ventana]`
+//! Con `ventana` tiene marco y botón de maximizar, como una aplicación corriente.
 #![windows_subsystem = "windows"]
 use fake_game::{log, open_log, parse_rgb};
 use windows::Win32::Foundation::*;
@@ -37,7 +38,8 @@ fn main() -> windows::core::Result<()> {
             ..Default::default()
         });
         CreateWindowExW(
-            WINDOW_EX_STYLE(0), class, w!("swapbench-game"), WS_POPUP | WS_VISIBLE,
+            WINDOW_EX_STYLE(0), class, if a.len() > 6 { w!("swapbench-app") } else { w!("swapbench-game") },
+            if a.len() > 6 { WS_OVERLAPPEDWINDOW } else { WS_POPUP } | WS_VISIBLE,
             n(0), n(1), n(2), n(3), None, None, Some(instance), None,
         )?;
         let mut msg = MSG::default();

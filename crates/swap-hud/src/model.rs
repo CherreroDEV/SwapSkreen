@@ -50,7 +50,8 @@ pub enum PhaseView {
     #[default]
     None,
     Grace { until: Ms, total: Ms },
-    Prewarn { who: String, asks: bool, until: Ms, total: Ms },
+    /// `keys`: atajos de posponer y de volver sin pausar.
+    Prewarn { who: String, asks: bool, until: Ms, total: Ms, keys: [String; 2] },
 }
 
 #[derive(Clone, Debug, PartialEq)]

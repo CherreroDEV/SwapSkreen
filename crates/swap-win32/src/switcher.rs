@@ -176,6 +176,17 @@ pub fn focus_single(target: &WindowInfo, monitor: &Monitor) -> Result<Rung, Swit
     focus::bring_to_front(target.window.hwnd, true).map_err(SwitchError::Focus)
 }
 
+/// Quita la pausa del juego recién enfocado. `false`: no se ha enviado nada.
+pub fn resume(game: &WindowRef, key: &KeyCombo, delay: Duration) -> bool {
+    let in_game = || window::foreground() == game.hwnd;
+    std::thread::sleep(delay);
+    // El salto pudo pedirse con Ctrl+Alt+G: con Ctrl pulsado, Esc abriría el menú Inicio.
+    in_game()
+        && input::wait_while(RELEASE, input::modifiers_down)
+        && in_game()
+        && input::send_combo(key, Duration::from_millis(50))
+}
+
 fn check(dev: &WindowInfo, game: &WindowInfo, target: isize, own_elevated: bool) -> Result<(), SwitchError> {
     if dev.window.hwnd == game.window.hwnd {
         return Err(SwitchError::SameWindow);

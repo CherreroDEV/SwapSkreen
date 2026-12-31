@@ -321,6 +321,7 @@ dependencies = [
  "swap-adapters",
  "swap-config",
  "swap-core",
+ "swap-hud",
  "swap-ipc",
  "swap-win32",
  "windows",

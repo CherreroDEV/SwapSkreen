@@ -26,7 +26,7 @@ fn main() {
         scene::hud(&HudState { game: Some(GameView { blocked: true, resume: false, ..game }), notice: Some("He supuesto que la ventana del juego es «Sim.exe». Si no lo es, elige otro.".into()), mode: Mode::All, enabled: false, ..base.clone() }, now, false),
         scene::hud(&HudState { collapsed: true, ..base.clone() }, now, true),
         scene::hud(&HudState { collapsed: true, phase: grace, agents: busy[..1].to_vec(), ..base.clone() }, now, false),
-        scene::hud(&HudState { phase: PhaseView::Prewarn { who: "codex · backend".into(), asks: true, until: now + 900, total: 1_500 }, ..base }, now, false),
+        scene::hud(&HudState { phase: PhaseView::Prewarn { who: "codex · backend".into(), asks: true, until: now + 900, total: 1_500, keys: ["Ctrl+Alt+Z".into(), "Ctrl+Alt+X".into()] }, ..base }, now, false),
         scene::picker(&recent, Some(0)),
         scene::tray(TrayIcon::Active), scene::tray(TrayIcon::Paused), scene::tray(TrayIcon::Pending),
     ];
