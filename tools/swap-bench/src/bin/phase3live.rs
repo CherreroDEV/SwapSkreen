@@ -180,8 +180,13 @@ fn scenario(bin: &Path, dir: &Path, target: &Monitor, other: &Monitor, game_pid:
     let ok = t.until(4_000, Rig::in_game);
     t.check(&format!("la cuenta atrás nueva ya vale ({} ms)", begin.elapsed().as_millis()), ok && begin.elapsed() < ms(2_000));
     sleep(ms(300));
-    let stays = t.hud().is_some_and(|h| h.1 == parked);
-    t.check("al jugar, el HUD sigue en el Monitor 2", stays);
+    // La fila del agente es más alta que el aviso «sin agentes»: crece, pero no cambia de sitio ni de borde.
+    let now = t.hud().map(|h| h.1);
+    let stays = now.is_some_and(|r| {
+        r.left == parked.left && r.right == parked.right && r.top.abs_diff(parked.top) <= 12
+            && r.height().abs_diff(parked.height()) <= 12 && inside(&r, &other.work)
+    });
+    t.check(&format!("al jugar, el HUD sigue en el Monitor 2 ({parked:?} → {now:?})"), stays);
     t.event("permission_requested");
     let alert = t.until(1_000, |t| t.hud().is_some_and(|h| inside(&h.1, &t.target.rect)));
     t.check("pero el aviso sale en el Monitor 1", alert);

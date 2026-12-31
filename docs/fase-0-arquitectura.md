@@ -289,8 +289,9 @@ El instalador hace copia de seguridad, muestra el diff, fusiona sin tocar otros 
 | Windows Terminal | Hooks | Pestaña y panel |
 | Terminal integrada de VS Code | Hooks | Ventana |
 | Claude Desktop, pestaña Code | Hooks [Comprobado con la app real] | Ventana; no la conversación concreta |
-| ChatGPT Desktop, parte Codex | Hooks **[A validar]**: la app incluye su propio `codex.exe` | Ventana |
-| Claude Desktop (Chat), ChatGPT Desktop (Chat), web | UIA, Fase 4 | Ventana, y pestaña del navegador si UIA la expone |
+| ChatGPT Desktop («Trabaja con Codex») | Hooks de Codex [Comprobado con la app real] | Ventana |
+| Claude Desktop, pestaña Chat | UIA [Comprobado con la app real]; se activa en Ajustes | Ventana |
+| Web | Pendiente, Fase 4 | Ventana, y pestaña del navegador si UIA la expone |
 
 Las sesiones no interactivas (`claude -p`, `codex exec`) y los subagentes no se registran.
 

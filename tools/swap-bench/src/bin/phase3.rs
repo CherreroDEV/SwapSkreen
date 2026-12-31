@@ -20,6 +20,7 @@ fn config(secondary: bool, link: &Path) -> String {
         r#"
 [general]
 sound = false
+dev_apps = ["fake-game.exe"]
 [automation]
 grace_ms = 900
 reevaluate_after_idle_ms = 2000
@@ -149,11 +150,12 @@ fn scenario(dir: &Path, (app, term_pid): (u32, u32), target: Monitor, all: &[Mon
     t.check("plegado sigue en su esquina", small.width() < r.width() && small.right == r.right && small.bottom == r.bottom);
 
     sleep(ms(1_200));
-    t.event("session_started");
-    sleep(ms(1_200)); // se localiza por su árbol de procesos
+    // SwapSkreen se abrió con el agente ya en marcha: lo primero que llega es un prompt, tras su Enter.
+    send_combo(&KeyCombo::parse("Enter").unwrap(), ms(30));
+    sleep(ms(150));
     t.event("prompt_submitted");
     let ok = t.until(6_000, Rig::in_game);
-    t.check("salta al juego", ok);
+    t.check("localiza a un agente que ya estaba en marcha y salta al juego", ok);
     sleep(ms(600));
     let n = t.escs();
     t.check("el primer salto no envía Esc", n == 0);

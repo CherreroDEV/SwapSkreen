@@ -9,6 +9,15 @@ SwapSkreen es una aplicación para Windows 11 que cambia sola entre tus agentes 
 - **Ligera.** Medido en 10 minutos de reposo: 24,9 MB de RAM y 0,003 % de un núcleo.
 - **Respeta los juegos.** No inyecta código ni lee su memoria.
 
+## Qué agentes sigue
+
+| Agente | Cómo |
+|---|---|
+| Claude Code, en terminal o en Claude Desktop | Hooks |
+| Codex CLI | Hooks |
+| ChatGPT Desktop, «Trabaja con Codex» | Los mismos hooks de Codex |
+| Claude Desktop, pestaña Chat | Lee en su ventana si está respondiendo. Se activa en Ajustes |
+
 ## Cómo funciona
 
 1. Los *hooks* de Claude Code y Codex avisan de cada cambio: trabajando, esperando permiso, terminado.

@@ -51,7 +51,13 @@ Una pregunta real en cada app, con la ventana tapada del todo mientras respondí
 
 - **Claude Chat:** adaptador UIA. La sección se decide por la dirección interna, sin depender del idioma.
 - **ChatGPT Desktop:** hooks de Codex. No se añade un adaptador UIA: sería menos fiable y duplicaría agentes.
-- **Agente fantasma:** al terminar, ChatGPT abre una sesión interna de unos 2 s que aparecía como un agente ocupado. No deja archivo de sesión; el relé descarta los hooks de Codex con `transcript_path` nulo. **Falta comprobarlo con la app real.**
+- **Agente fantasma:** al terminar, ChatGPT abre una sesión interna de unos 2 s que aparecía como un agente ocupado. No deja archivo de sesión; el relé descarta los hooks de Codex con `transcript_path` nulo. Comprobado con la app real: una sola sesión en 70 s, y antes aparecían dos.
+
+**Con SwapSkreen completo y las apps reales:** Claude Chat pasó de reposo a trabajando y a listo con la ventana tapada, como un solo agente y sin mezclarse con una sesión de Code activa en la misma ventana.
+
+**Fallo encontrado:** un agente ya en marcha al abrir SwapSkreen quedaba sin localizar si lo primero que llegaba era un prompt. Corregido y añadido a `phase3`.
+
+**Sin medir:** cuánto gasta de más Claude Desktop con la accesibilidad activada.
 
 ## Hitos
 
@@ -60,8 +66,8 @@ Un commit y `push` por bloque verificado, en `fase-4-uia-pulido`.
 - [x] **1. HUD: ruedecita, anillo, tick y aviso.** Pruebas de cuándo se anima y cuándo se para; CPU con un agente trabajando y en reposo.
 - [x] **2. Títulos y progreso.** `swap-hook`, `swap-adapters`, `swap-core`, `swap-hud`, opción en el panel. Pruebas: el texto no aparece en registros, disco ni `/v1/state`; con la opción apagada no sale del relé.
 - [x] **3. Ensayo de apps tapadas** en Claude Desktop y ChatGPT Desktop. Decide el diseño de 4 y 5.
-- [ ] **4. Claude Desktop, Chat.** Deduplicación estricta con Code.
-- [ ] **5. ChatGPT Desktop, por hooks.** Sesiones internas descartadas. Ventana flotante excluida; convivencia con su `codex.exe`.
+- [x] **4. Claude Desktop, Chat.** Deduplicación estricta con Code.
+- [x] **5. ChatGPT Desktop, por hooks.** Sesiones internas descartadas. Ventana flotante excluida; convivencia con su `codex.exe`.
 - [ ] **6. Respaldo genérico** por ventana: `Enter` y cambio visual, con multilínea, IME y campo vacío. Desactivado por defecto.
 - [ ] **7. Panel:** gestión real de `[[desktop_agents]]` y arranque con Windows.
 - [ ] **8. Estrés:** 30 minutos acelerados con agentes mezclados, cierres forzados y bloqueo; después, la sesión de 8 horas de §12 mientras se usa el equipo.

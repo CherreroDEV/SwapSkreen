@@ -597,7 +597,8 @@ impl App {
         if e.kind == Kind::SessionEnded {
             return self.forget(&id);
         }
-        if !self.agents.contains_key(&id) {
+        let new = !self.agents.contains_key(&id);
+        if new {
             let label = view::agent_label(&e.source, &e.cwd_name);
             log!("Nuevo agente: {label}");
             if e.origin.elevated {
@@ -641,7 +642,14 @@ impl App {
             self.last_prompt = self.last_prompt.max(e.sent_at_ms);
         }
         match e.signal() {
-            Some(signal) => self.dispatch(Event::Signal { agent: id, layer: Layer::Hooks, sent_at: e.sent_at_ms, signal }),
+            Some(signal) => {
+                self.dispatch(Event::Signal { agent: id.clone(), layer: Layer::Hooks, sent_at: e.sent_at_ms, signal });
+                // Su Enter pudo localizarlo antes de que el motor supiera que existe.
+                let surface = self.agents.get(&id).filter(|_| new).and_then(|a| a.surface.clone());
+                if let Some(s) = surface {
+                    self.dispatch(Event::Bound { agent: id, surface: Surface(s) });
+                }
+            }
             None => self.dispatch(Event::Tick),
         }
         self.check_monitors();
