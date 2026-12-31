@@ -88,7 +88,7 @@ pub enum Job {
 
 pub struct Switched {
     pub result: Result<String, String>,
-    /// Se envió la tecla que quita la pausa.
+    /// El juego ya no está en pausa: se envió la tecla o se descongeló.
     pub resumed: bool,
     /// Algo que el usuario debe saber aunque el cambio haya ido bien.
     pub note: Option<String>,
@@ -132,13 +132,15 @@ fn to_game(
 ) -> Result<String, SwitchError> {
     let info = live(game).ok_or(SwitchError::GameGone)?;
     if thaw() {
+        *resumed = true;
         // Un juego recién reanudado aún no atiende a Windows.
         std::thread::sleep(Duration::from_millis(80));
     }
     switcher::focus_single(&info, monitor)?;
     let Some((key, delay)) = resume else { return Ok("al juego".into()) };
-    *resumed = switcher::resume(&game, &key, delay);
-    Ok(if *resumed { "al juego, sin pausa" } else { "al juego; no se ha podido quitar la pausa" }.into())
+    let sent = switcher::resume(&game, &key, delay);
+    *resumed |= sent;
+    Ok(if sent { "al juego, sin pausa" } else { "al juego; no se ha podido quitar la pausa" }.into())
 }
 
 #[allow(clippy::too_many_arguments)] // Todo lo que necesita un cambio; solo se llama aquí.

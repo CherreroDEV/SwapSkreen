@@ -181,7 +181,7 @@ pub fn run(start: Start) -> Result<(), String> {
     }
     check_keys(&config).map_err(|(field, e)| format!("{field}: {e}"))?;
     if swap_win32::suspend::recover(&home) {
-        log!("Reanudado un juego que quedó congelado.");
+        log!("SwapSkreen se cerró de golpe con un juego congelado; me aseguro de que siga en marcha.");
     }
     let hwnd = create_window().map_err(|e| e.to_string())?;
     WINDOW.store(hwnd, Ordering::Relaxed);
@@ -982,7 +982,8 @@ impl App {
             }
             None => {}
         }
-        if s.note.is_some() {
+        if let Some(note) = &s.note {
+            log!("{note}");
             self.ledger.forget();
             self.notice = s.note.clone();
         }
