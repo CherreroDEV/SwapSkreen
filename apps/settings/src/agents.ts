@@ -1,5 +1,6 @@
-import { failure, invoke, type Agent } from "./api.js";
-import { check, h, toast } from "./dom.js";
+import { failure, invoke, type Agent, type DesktopAgent } from "./api.js";
+import { check, h, row, select, text, toast } from "./dom.js";
+import { pickWindow } from "./games.js";
 import type { App } from "./main.js";
 
 const STATES: Record<string, string> = {
@@ -23,6 +24,9 @@ export function agentsPage(app: App): HTMLElement[] {
     h("h2", {}, "Agentes y hooks"),
     h("p", { className: "dim" }, "Todos los agentes en una sola lista, estén en una terminal o en una aplicación de escritorio."),
     list,
+    h("h3", {}, "Otras ventanas"),
+    h("p", { className: "dim" }, "Último recurso para chats en el navegador u otras aplicaciones. Supone que empieza a responder al enviar un mensaje escrito con el teclado, y que termina cuando la ventana deja de moverse 6 segundos. Puede equivocarse: úsalo solo si no hay otra forma."),
+    ...generic(app),
     h("h3", {}, "Hooks"),
     h("p", { className: "dim" }, "Avisan a SwapSkreen de cuándo trabaja, termina o pide permiso un agente. Nunca envían tus prompts ni las respuestas. Se guarda una copia del archivo antes de cada cambio."),
     hookCard(app, "claude", "claude-code"), hookCard(app, "codex", "codex"),
@@ -52,7 +56,7 @@ export function refreshAgents(app: App): void {
   list.replaceChildren(
     agents.length === 0 ? h("p", { className: "card dim" }, "Ningún agente abierto. Aparecen con su próximo prompt.") : "",
     ...agents.map(agentLine),
-    ...app.config.desktop_agents.map((d) =>
+    ...app.config.desktop_agents.filter((d) => d.detection !== "enter_visual").map((d) =>
       h("div", { className: "card line" }, h("span", { className: "dot" }),
         h("div", { className: "grow dim" }, d.name, h("small", {}, DESKTOP[d.id] ?? d.exe)),
         d.id === "claude-chat"
@@ -61,6 +65,40 @@ export function refreshAgents(app: App): void {
               if (mine) mine.enabled = v;
             })))
           : h("span", { className: "badge" }, d.id === "chatgpt-chat" ? "Con los hooks de Codex" : "Sin lector para esta app"))));
+}
+
+function generic(app: App): HTMLElement[] {
+  const chooser = h("div");
+  const mine = app.config.desktop_agents.filter((d) => d.detection === "enter_visual");
+  return [
+    ...mine.map((d) => genericCard(app, d)),
+    h("div", { className: "buttons" }, h("button", {
+      onclick: () => void pickWindow(chooser, "¿Qué ventana quieres vigilar?", (w) => app.save((c) => {
+        const id = `ventana-${Date.now().toString(36)}`;
+        c.desktop_agents.push({
+          id, name: w.exe.replace(/\.exe$/i, ""), exe: w.exe, section: "", detection: "enter_visual",
+          title_pattern: "", ctrl_enter_sends: false, enabled: false,
+        });
+      }, true)),
+    }, "Añadir ventana…")),
+    chooser,
+  ];
+}
+
+function genericCard(app: App, d: DesktopAgent): HTMLElement {
+  const i = app.config.desktop_agents.indexOf(d);
+  const edit = (change: (d: DesktopAgent) => void, redraw = false): void => void app.save((c) => {
+    const now = c.desktop_agents.find((o) => o.id === d.id);
+    if (!now) throw { status: -1, error: "Esta ventana ya no está en la lista." };
+    change(now);
+  }, redraw);
+  const f = (name: string): string => `desktop_agents.${i}.${name}`;
+  return h("div", { className: "card" },
+    row(f("enabled"), d.name, d.exe, h("label", { className: "line" }, check(d.enabled, (v) => edit((o) => { o.enabled = v; })), "Vigilar")),
+    row(f("name"), "Nombre", "", text(d.name, (v) => edit((o) => { o.name = v; }, true))),
+    row(f("title_pattern"), "Parte del título", "Obligatorio en navegadores: solo vale la pestaña que lo muestra.", text(d.title_pattern, (v) => edit((o) => { o.title_pattern = v; }))),
+    row(f("ctrl_enter_sends"), "Se envía con", "La otra combinación, y Mayús+Intro, se toman como línea nueva.", select(String(d.ctrl_enter_sends), [["false", "Intro"], ["true", "Ctrl+Intro"]], (v) => edit((o) => { o.ctrl_enter_sends = v === "true"; }))),
+    h("div", { className: "buttons" }, h("button", { className: "danger", onclick: () => void app.save((c) => { c.desktop_agents = c.desktop_agents.filter((o) => o.id !== d.id); }, true) }, "Quitar")));
 }
 
 function hookCard(app: App, id: string, source: string): HTMLElement {

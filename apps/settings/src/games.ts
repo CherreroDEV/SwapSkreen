@@ -39,7 +39,7 @@ async function reload(app: App): Promise<void> {
 const stem = (path: string): string => path.split(/[\\/]/).pop()!.replace(/\.[^.]+$/, "");
 const pickShortcut = (): Promise<string | null> => invoke<string | null>("pick_game");
 
-async function pickWindow(at: HTMLElement, title: string, chosen: (w: Win) => unknown): Promise<void> {
+export async function pickWindow(at: HTMLElement, title: string, chosen: (w: Win) => unknown): Promise<void> {
   const all = await invoke<Win[]>("windows");
   at.replaceChildren(h("p", {}, title),
     h("div", { className: "list" }, ...all.map((w) =>

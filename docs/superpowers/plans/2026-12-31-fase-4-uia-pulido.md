@@ -68,7 +68,7 @@ Un commit y `push` por bloque verificado, en `fase-4-uia-pulido`.
 - [x] **3. Ensayo de apps tapadas** en Claude Desktop y ChatGPT Desktop. Decide el diseño de 4 y 5.
 - [x] **4. Claude Desktop, Chat.** Deduplicación estricta con Code.
 - [x] **5. ChatGPT Desktop, por hooks.** Sesiones internas descartadas. Ventana flotante excluida; convivencia con su `codex.exe`.
-- [ ] **6. Respaldo genérico** por ventana: `Enter` y cambio visual, con multilínea, IME y campo vacío. Desactivado por defecto.
+- [x] **6. Respaldo genérico** por ventana: `Enter` y cambio visual, con multilínea, IME y campo vacío. Desactivado por defecto.
 - [ ] **7. Panel:** gestión real de `[[desktop_agents]]` y arranque con Windows.
 - [ ] **8. Estrés:** 30 minutos acelerados con agentes mezclados, cierres forzados y bloqueo; después, la sesión de 8 horas de §12 mientras se usa el equipo.
 - [ ] **9. Empaquetado:** `dist` limpio desde un clon nuevo, con sumas SHA-256, y guía de instalación.

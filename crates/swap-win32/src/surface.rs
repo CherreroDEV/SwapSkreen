@@ -155,6 +155,19 @@ impl Uia {
         }
     }
 
+    /// Si el cuadro de texto enfocado está vacío. `None`: no hay ninguno o no se puede leer.
+    pub fn focused_field_empty(&self) -> Option<bool> {
+        unsafe {
+            let e = self.api.GetFocusedElement().ok()?;
+            if ![UIA_EditControlTypeId, UIA_ComboBoxControlTypeId].contains(&e.CurrentControlType().ok()?) {
+                return None;
+            }
+            let value: IUIAutomationValuePattern = e.GetCurrentPatternAs(UIA_ValuePatternId).ok()?;
+            let text = String::from_utf16_lossy(&value.CurrentValue().ok()?);
+            Some(text.chars().all(|c| c.is_whitespace() || matches!(c, '\u{200B}' | '\u{FEFF}')))
+        }
+    }
+
     fn terminal_panes(&self, hwnd: isize) -> Result<Vec<Pane>> {
         unsafe {
             let root = self.api.ElementFromHandle(HWND(hwnd as _))?;

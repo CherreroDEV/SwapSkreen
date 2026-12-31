@@ -166,6 +166,8 @@ pub struct App {
     pub next_monitor: Option<Monitor>,
     /// Observador de aplicaciones de chat, si hay alguna activada.
     desktop: Option<Arc<std::sync::atomic::AtomicBool>>,
+    /// Respaldo para otras ventanas, si hay alguna activada.
+    generic: Option<Sender<crate::generic::Note>>,
     /// Ventanas que muestran ahora su chat, y no otra sección.
     chats: Vec<isize>,
     /// Último suceso recibido de cada tipo de agente.
@@ -256,6 +258,7 @@ pub fn run(start: Start) -> Result<(), String> {
         game_arg,
         next_monitor: None,
         desktop: None,
+        generic: None,
         chats: Vec::new(),
         sources: HashMap::new(),
         front: 0,
@@ -338,6 +341,9 @@ impl App {
                 WM_INPUT => {
                     if let Some(key) = user_input::read_key(msg.lParam.0) {
                         self.last_key = self.now();
+                        if let Some(g) = &self.generic {
+                            let _ = g.send(crate::generic::Note::Key { hwnd: self.front, key, ctrl: user_input::ctrl_down() });
+                        }
                         let _ = self.look.send(Look::Key { hwnd: self.front, key, at: self.last_key });
                     }
                 }
@@ -736,9 +742,19 @@ impl App {
         }
         let hosts_agent = |a: &AgentInfo| a.surface.as_deref().and_then(surface::hwnd_of) == Some(hwnd);
         self.agents.values().any(hosts_agent)
+            || self.watched(hwnd)
             // Por su proceso: una ventana recién creada todavía no tiene título.
             || window::exe(hwnd)
                 .is_some_and(|exe| self.config.general.dev_apps.iter().any(|d| d.eq_ignore_ascii_case(&exe)))
+    }
+
+    /// Ventana que el usuario ha pedido vigilar con el respaldo.
+    fn watched(&self, hwnd: isize) -> bool {
+        self.generic.is_some() && {
+            let (exe, title) = (window::exe(hwnd).unwrap_or_default(), window::title(hwnd));
+            let mut all = self.config.desktop_agents.iter().filter(|a| crate::generic::enabled(a));
+            all.any(|a| crate::generic::matches(a, &exe, &title))
+        }
     }
 
     pub fn switching(&self) -> bool {
@@ -766,6 +782,9 @@ impl App {
             self.context(Place::Game, None);
         } else if self.is_dev(front) {
             let _ = self.look.send(Look::Front { hwnd: front });
+            if self.watched(front) && let Some(g) = &self.generic {
+                let _ = g.send(crate::generic::Note::Front);
+            }
             unsafe { SetTimer(Some(HWND(WINDOW.load(Ordering::Relaxed) as _)), TIMER_OBSERVER, OBSERVER_MS, None) };
         } else {
             self.context(Place::Away, None);
@@ -833,12 +852,17 @@ impl App {
             let send = self.sender();
             self.desktop = Some(crate::desktop::start(wanted, move |u| send(Msg::Desktop(u))));
         }
+        let wanted: Vec<_> = self.config.desktop_agents.iter().filter(|a| crate::generic::enabled(a)).cloned().collect();
+        self.generic = (!wanted.is_empty()).then(|| {
+            let send = self.sender();
+            crate::generic::start(wanted, move |u| send(Msg::Desktop(u)))
+        });
     }
 
     fn desktop_update(&mut self, u: crate::desktop::Update) {
         use swap_adapters::desktop::Change;
         // Un aviso de un observador ya parado.
-        if self.desktop.is_none() {
+        if self.desktop.is_none() && self.generic.is_none() {
             return;
         }
         let (id, hwnd, now) = (AgentId(u.agent.clone()), u.window.hwnd, self.now());
@@ -871,9 +895,10 @@ impl App {
         if self.config.hud.task_titles && let Some(a) = self.agents.get_mut(&id) {
             a.window = u.title;
         }
-        self.dispatch(Event::Signal { agent: id.clone(), layer: Layer::Uia, sent_at: now, signal });
+        self.dispatch(Event::Signal { agent: id.clone(), layer: u.layer, sent_at: now, signal });
         if u.change == Change::Opened {
-            self.bind(id, format!("{}#chat", surface::of_window(hwnd)));
+            let window = surface::of_window(hwnd);
+            self.bind(id, if u.layer == Layer::Uia { format!("{window}#chat") } else { window });
         }
     }
 

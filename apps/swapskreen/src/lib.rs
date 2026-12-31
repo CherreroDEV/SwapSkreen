@@ -2,6 +2,7 @@
 mod app;
 mod binder;
 mod desktop;
+mod generic;
 mod hooks;
 mod launcher;
 mod live;

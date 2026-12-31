@@ -5,3 +5,4 @@ mod translate;
 
 pub use translate::{Source, Translated, translate};
 pub mod title;
+pub mod visual;

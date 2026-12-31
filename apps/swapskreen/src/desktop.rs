@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use swap_adapters::desktop::{Change, Reading, Tracker, claude_page};
 use swap_adapters::title;
 use swap_config::{DesktopAgent, Detection};
+use swap_core::Layer;
 use swap_win32::surface::Uia;
 use swap_win32::window::{self, WindowRef};
 
@@ -18,6 +19,7 @@ pub struct Update {
     pub window: WindowRef,
     pub change: Change,
     pub title: Option<String>,
+    pub layer: Layer,
 }
 
 /// Solo se siguen por UIA las que tienen lectura comprobada. ChatGPT Desktop llega por los hooks de Codex.
@@ -60,7 +62,7 @@ pub fn start(agents: Vec<DesktopAgent>, send: impl Fn(Update) + Send + 'static) 
                 }
                 for change in changes {
                     let title = title::from_window(&window::title(w.hwnd), "");
-                    send(Update { agent: format!("desktop:{}", a.id), name: a.name.clone(), window: w, change, title });
+                    send(Update { agent: format!("desktop:{}", a.id), name: a.name.clone(), window: w, change, title, layer: Layer::Uia });
                 }
             }
             std::thread::sleep(TICK);

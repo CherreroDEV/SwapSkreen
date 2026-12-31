@@ -1,5 +1,5 @@
 //! Actividad del usuario por Raw Input. Se conserva la clase de tecla, nunca cuál fue.
-use windows::Win32::Foundation::{HWND, LPARAM, POINT};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::System::RemoteDesktop::{NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification};
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -44,6 +44,24 @@ pub fn read_key(lparam: isize) -> Option<Key> {
         return None;
     }
     classify(k.VKey, down(VK_SHIFT), down(VK_CONTROL), down(VK_MENU))
+}
+
+pub fn ctrl_down() -> bool {
+    unsafe { GetAsyncKeyState(VK_CONTROL.0 as i32) < 0 }
+}
+
+/// Un método de escritura (japonés, chino, coreano…) está activo en la ventana.
+pub fn ime_open(hwnd: isize) -> bool {
+    use windows::Win32::UI::Input::Ime::ImmGetDefaultIMEWnd;
+    const WM_IME_CONTROL: u32 = 0x0283;
+    const IMC_GETOPENSTATUS: usize = 5;
+    unsafe {
+        let ime = ImmGetDefaultIMEWnd(HWND(hwnd as _));
+        let mut open = 0;
+        !ime.is_invalid()
+            && SendMessageTimeoutW(ime, WM_IME_CONTROL, WPARAM(IMC_GETOPENSTATUS), LPARAM(0), SMTO_ABORTIFHUNG, 100, Some(&mut open)).0 != 0
+            && open != 0
+    }
 }
 
 fn classify(vk: u16, shift: bool, ctrl: bool, alt: bool) -> Option<Key> {

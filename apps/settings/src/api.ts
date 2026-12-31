@@ -21,7 +21,11 @@ export interface Config {
     opacity: number; collapsed: boolean; task_titles: boolean; x: number; y: number;
   };
   games: Game[];
-  desktop_agents: { id: string; name: string; exe: string; enabled: boolean }[];
+  desktop_agents: DesktopAgent[];
+}
+
+export interface DesktopAgent {
+  id: string; name: string; exe: string; section: string; detection: string; title_pattern: string; ctrl_enter_sends: boolean; enabled: boolean;
 }
 
 export interface Monitor { number: number; id: string; primary: boolean; x: number; y: number; w: number; h: number }

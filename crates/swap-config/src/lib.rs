@@ -26,6 +26,10 @@ pub struct DesktopAgent {
     /// Parte de la aplicación que se vigila, si comparte ventana con otra que ya tiene hooks.
     pub section: String,
     pub detection: Detection,
+    /// Parte del título de su ventana. Vacío: cualquiera.
+    pub title_pattern: String,
+    /// En esta aplicación se envía con Ctrl+Enter.
+    pub ctrl_enter_sends: bool,
     pub enabled: bool,
 }
 
@@ -182,6 +186,8 @@ impl DesktopAgent {
             exe: exe.into(),
             section: "chat".into(),
             detection: Detection::Uia,
+            title_pattern: String::new(),
+            ctrl_enter_sends: false,
             enabled: false,
         }
     }
@@ -195,6 +201,8 @@ impl Default for DesktopAgent {
             exe: String::new(),
             section: String::new(),
             detection: Detection::Uia,
+            title_pattern: String::new(),
+            ctrl_enter_sends: false,
             enabled: true,
         }
     }
@@ -310,6 +318,12 @@ impl Config {
             if d.id.is_empty() || d.exe.is_empty() {
                 return fail("desktop_agents", "cada uno necesita id y exe");
             }
+            // Sin título, cualquier pestaña parecería el chat.
+            let browser = ["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe", "arc.exe"]
+                .contains(&d.exe.to_lowercase().as_str());
+            if d.enabled && browser && d.detection == Detection::EnterVisual && d.title_pattern.trim().is_empty() {
+                return fail(&format!("desktop_agents.{i}.title_pattern"), "en un navegador hace falta parte del título de la página");
+            }
             if self.desktop_agents[..i].iter().any(|o| o.id == d.id) {
                 return fail("desktop_agents", &format!("id repetido: {}", d.id));
             }
@@ -423,6 +437,7 @@ mod tests {
             "[[desktop_agents]]\nname = \"sin id\"",
             "[[desktop_agents]]\nid=\"a\"\nexe=\"x\"\n[[desktop_agents]]\nid=\"a\"\nexe=\"y\"",
             "[[games]]\nexe = \"a.exe\"\npause = \"suspend\"",
+            "[[desktop_agents]]\nid=\"w\"\nexe=\"msedge.exe\"\ndetection=\"enter_visual\"",
             "[hud]\nx = 1.5",
             "[hud]\nopacity = 5",
             "[hud]\nin_game = \"encima\"",
