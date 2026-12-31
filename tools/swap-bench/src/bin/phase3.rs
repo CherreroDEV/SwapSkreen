@@ -1,5 +1,5 @@
 //! Prueba completa de la Fase 3: selector, lanzador, HUD y reanudación, con juego y terminal falsos.
-//! `phase3 [secondary]`. Toma el foco del monitor principal alrededor de medio minuto.
+//! `phase3 [secondary] [now]`. Sin `now`, espera a que nadie use el equipo. Toma el foco del monitor principal alrededor de medio minuto.
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread::sleep;
@@ -165,9 +165,11 @@ fn stop(c: &mut Child) {
 
 fn main() {
     swap_win32::init_dpi();
-    let secondary = std::env::args().nth(1).as_deref() == Some("secondary");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let has = |name: &str| args.iter().any(|a| a == name);
+    let secondary = has("secondary");
     let wait = Instant::now();
-    while user_input::idle_ms() < 45_000 {
+    while !has("now") && user_input::idle_ms() < 45_000 {
         if wait.elapsed() > Duration::from_secs(1500) {
             println!("El equipo está en uso; no se ha probado nada.");
             std::process::exit(2);

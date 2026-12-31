@@ -1,4 +1,5 @@
 //! Hilos auxiliares: observación por UIA y cambios de ventana.
+use crate::log::log;
 use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant};
 use swap_win32::airlock::Airlock;
@@ -32,7 +33,7 @@ pub fn observer(out: impl Fn(Seen) + Send + 'static) -> Sender<Look> {
     std::thread::spawn(move || {
         let uia = match Uia::new() {
             Ok(u) => u,
-            Err(e) => return eprintln!("UI Automation no está disponible: {e}"),
+            Err(e) => return log!("UI Automation no está disponible: {e}"),
         };
         let mut last: Option<(Instant, View)> = None;
         for look in rx {
@@ -46,6 +47,8 @@ pub fn observer(out: impl Fn(Seen) + Send + 'static) -> Sender<Look> {
                 .filter(|(t, v)| reuse && v.hwnd == hwnd && t.elapsed() < FRESH)
                 .map(|(_, v)| v.clone());
             let view = cached.unwrap_or_else(|| {
+                #[cfg(debug_assertions)]
+                crate::app::fault("observador", || std::thread::sleep(Duration::from_secs(3600)));
                 let v = uia.view(hwnd);
                 last = Some((Instant::now(), v.clone()));
                 v
@@ -76,8 +79,8 @@ pub fn switcher(ready: Sender<isize>, out: impl Fn(Switched) + Send + 'static) -
     std::thread::spawn(move || {
         let (uia, airlock) = match (Uia::new(), Airlock::new()) {
             (Ok(u), Ok(a)) => (u, a),
-            (Err(e), _) => return eprintln!("UI Automation no está disponible: {e}"),
-            (_, Err(e)) => return eprintln!("no se pudo crear la esclusa: {e}"),
+            (Err(e), _) => return log!("UI Automation no está disponible: {e}"),
+            (_, Err(e)) => return log!("no se pudo crear la esclusa: {e}"),
         };
         let _ = ready.send(airlock.hwnd());
         for (job, monitor) in rx {

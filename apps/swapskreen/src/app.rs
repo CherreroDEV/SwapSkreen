@@ -38,6 +38,10 @@ const TIMER_POLL: usize = 2;
 const TIMER_SETTLE: usize = 3;
 const TIMER_LAUNCH: usize = 4;
 const LAUNCH_MS: u32 = 500;
+const TIMER_OBSERVER: usize = 5;
+/// UI Automation tiene límites de 500 ms por consulta; pasado esto, el hilo está colgado.
+const OBSERVER_MS: u32 = 2_000;
+const MAX_RESTARTS: u32 = 3;
 /// Una ventana recién creada tarda en tener título, tamaño y monitor definitivos.
 const SETTLE_MS: u32 = 500;
 const POLL_MS: u32 = 250;
@@ -73,6 +77,15 @@ unsafe extern "system" fn on_ctrl_c(_: u32) -> BOOL {
     // Tiempo para que el bucle borre runtime.json antes de que Windows cierre el proceso.
     std::thread::sleep(Duration::from_secs(2));
     true.into()
+}
+
+/// Provoca una vez el fallo indicado en `SWAPSKREEN_FAULT`. Solo en compilaciones de prueba.
+#[cfg(debug_assertions)]
+pub fn fault(name: &str, f: impl FnOnce()) {
+    static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if std::env::var("SWAPSKREEN_FAULT").is_ok_and(|v| v == name) && !DONE.swap(true, Ordering::SeqCst) {
+        f();
+    }
 }
 
 pub enum Msg {
@@ -118,6 +131,8 @@ pub struct App {
     agents: HashMap<AgentId, AgentInfo>,
     enters: Enters,
     binds: Vec<PendingBind>,
+    /// Reinicios seguidos del observador sin respuesta.
+    restarts: u32,
     pub game: Option<(WindowRef, Game)>,
     game_blocked: bool,
     game_on_target: bool,
@@ -194,6 +209,7 @@ pub fn run(start: Start) -> Result<(), String> {
         agents: HashMap::new(),
         enters: Enters::default(),
         binds: Vec::new(),
+        restarts: 0,
         game: None,
         game_blocked: false,
         game_on_target: true,
@@ -320,6 +336,8 @@ impl App {
                         let _ = self.look.send(Look::Key { hwnd: self.front, key, at: self.last_key });
                     }
                 }
+                #[cfg(debug_assertions)]
+                WM_FRONT if std::env::var("SWAPSKREEN_FAULT").is_ok_and(|v| v == "avisos") => {}
                 WM_FRONT => {
                     self.refresh_front();
                     unsafe { SetTimer(Some(HWND(WINDOW.load(Ordering::Relaxed) as _)), TIMER_SETTLE, SETTLE_MS, None) };
@@ -337,6 +355,7 @@ impl App {
                 }
                 WM_TIMER if msg.wParam.0 == TIMER_POLL => self.poll(),
                 WM_TIMER if msg.wParam.0 == TIMER_LAUNCH => self.poll_launch(),
+                WM_TIMER if msg.wParam.0 == TIMER_OBSERVER => self.observer_stuck(),
                 WM_MONITORS => self.monitors_changed(),
                 _ => {}
             }
@@ -533,6 +552,7 @@ impl App {
     // ---- Agentes ----
 
     fn agent_event(&mut self, e: WireEvent) {
+        self.check_front();
         let id = e.agent();
         if e.kind == Kind::SessionEnded {
             return self.forget(&id);
@@ -681,8 +701,33 @@ impl App {
             self.context(Place::Game, None);
         } else if self.is_dev(front) {
             let _ = self.look.send(Look::Front { hwnd: front });
+            unsafe { SetTimer(Some(HWND(WINDOW.load(Ordering::Relaxed) as _)), TIMER_OBSERVER, OBSERVER_MS, None) };
         } else {
             self.context(Place::Away, None);
+        }
+    }
+
+    /// Sin el observador no se sabría que el usuario ha vuelto a la terminal: se sustituye.
+    fn observer_stuck(&mut self) {
+        unsafe {
+            let _ = KillTimer(Some(HWND(WINDOW.load(Ordering::Relaxed) as _)), TIMER_OBSERVER);
+        }
+        if self.restarts >= MAX_RESTARTS {
+            return self.notify("No consigo leer la terminal. Reinicia SwapSkreen.".into());
+        }
+        self.restarts += 1;
+        log!("El observador de terminales no responde; lo reinicio.");
+        let send = self.sender();
+        self.look = workers::observer(move |s| send(Msg::Seen(s)));
+        self.refresh_front();
+    }
+
+    /// Windows puede no avisar de un cambio de ventana. Un agente que da señales es buen momento para mirar.
+    fn check_front(&mut self) {
+        let front = window::foreground();
+        if front != 0 && front != self.front && front != self.airlock && !self.switching() {
+            log!("Cambio de ventana sin aviso de Windows; actualizo.");
+            self.refresh_front();
         }
     }
 
@@ -693,6 +738,10 @@ impl App {
     }
 
     fn seen(&mut self, s: Seen) {
+        self.restarts = 0;
+        unsafe {
+            let _ = KillTimer(Some(HWND(WINDOW.load(Ordering::Relaxed) as _)), TIMER_OBSERVER);
+        }
         // Llegó tarde: el usuario ya está en otra ventana.
         if s.view.hwnd != self.front || self.switching() {
             return;
