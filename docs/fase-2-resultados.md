@@ -2,7 +2,15 @@
 
 Fecha: 2026-12-31 · Claude Code 2.1.358 · Codex CLI 0.180.0 · Windows Terminal 1.25
 
-**Pendiente:** la prueba con Claude Code y Codex en Windows Terminal, y la parte Codex de ChatGPT Desktop. Salvo donde se indica, lo de abajo usa agentes falsos que invocan el relé real.
+**Cerrada** por el usuario tras su prueba real.
+
+## Prueba real del usuario
+
+- Los hooks y el flujo con `Liftoff Micro Drones.exe` responden como se esperaba.
+- El juego llegó a ejecutarse como administrador. Windows impide entonces controlarlo desde una app normal; la Fase 3 lo avisará en el HUD.
+- **Queda para la Fase 3:** probar a fondo varios agentes a la vez, con el HUD visible. Tampoco hay constancia por separado de la parte Codex de ChatGPT Desktop.
+
+Salvo donde se indica, lo de abajo usa agentes falsos que invocan el relé real. La última ejecución de `phase2.exe`, con los cambios para apps de escritorio, pasó 23 de 23. Antes falló tres veces mientras se usaba el equipo: necesita que nadie toque teclado ni ratón.
 
 ## Claude Desktop, pestaña Code (aplicación real)
 
