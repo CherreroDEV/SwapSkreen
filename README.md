@@ -112,4 +112,4 @@ Las pruebas completas de `tools` toman el control del teclado y del ratón mient
 
 ## Licencia
 
-[MIT](LICENSE).
+[MIT](LICENSE). Los programas incluyen software de terceros; sus licencias van en el paquete, en `THIRD-PARTY-NOTICES.txt`, que se genera al compilar.
