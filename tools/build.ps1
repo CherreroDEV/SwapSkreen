@@ -10,7 +10,7 @@ $env:PATH = "$cargo\bin;$env:PATH"
 function Assert-Ok($what) { if ($LASTEXITCODE) { throw "Falló: $what" } }
 
 # Rust incrusta en el programa la ruta de cada archivo compilado, con el nombre del usuario.
-# `/Brepro` quita la fecha: el mismo código produce los mismos bytes.
+# `/Brepro` quita la fecha: el mismo código produce los mismos bytes, salvo en el panel (Tauri).
 $flags = "--remap-path-prefix=$root=swapskreen", "--remap-path-prefix=$cargo=cargo", "--remap-path-prefix=$rustup=rustup",
     '-Clink-arg=/Brepro', '-Clink-arg=/PDBALTPATH:%_PDB%'
 $before = $env:CARGO_ENCODED_RUSTFLAGS, $env:CARGO_TARGET_DIR

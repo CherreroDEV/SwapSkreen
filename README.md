@@ -61,7 +61,7 @@ Necesitas Windows 11 con WebView2 (viene incluido), y:
 .\tools\build.ps1
 ```
 
-Descarga las dependencias la primera vez y deja en `dist` el paquete limpio, con sus sumas SHA-256. El script elimina las rutas del equipo donde se compila y se detiene si encuentra alguna. El mismo código, con las mismas herramientas, produce los mismos bytes.
+Descarga las dependencias la primera vez y deja en `dist` el paquete limpio, con sus sumas SHA-256. El script elimina las rutas del equipo donde se compila y se detiene si encuentra alguna. Con el mismo código y las mismas herramientas, `swapskreen.exe`, `swapskreenw.exe` y `swap-hook.exe` salen idénticos byte a byte; el panel de ajustes, que usa Tauri, cambia en cada compilación.
 
 | Programa | Uso |
 |---|---|
