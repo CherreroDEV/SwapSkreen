@@ -9,7 +9,7 @@ fn main() {
         id: AgentId(label.into()), label: label.into(), state, since, failed: false, stale: false, located: true, on_target: true, blocked: false,
     };
     let now = 600_000;
-    let game = GameView { name: "Liftoff Micro Drones".into(), on_target: true, blocked: false, resume: true };
+    let game = GameView { name: "Liftoff Micro Drones".into(), on_target: true, blocked: false, resume: true, frozen: false };
     let busy = vec![
         agent("claude-code · SwapSkreen", Busy, now - 83_000),
         agent("codex · backend", WaitingApproval, now - 12_000),
@@ -23,7 +23,7 @@ fn main() {
         scene::hud(&HudState::default(), now, false),
         scene::hud(&base, now, true),
         scene::hud(&HudState { phase: grace.clone(), agents: busy[..1].to_vec(), ..base.clone() }, now, false),
-        scene::hud(&HudState { game: Some(GameView { blocked: true, resume: false, ..game }), notice: Some("He supuesto que la ventana del juego es «Sim.exe». Si no lo es, elige otro.".into()), mode: Mode::All, enabled: false, ..base.clone() }, now, false),
+        scene::hud(&HudState { game: Some(GameView { blocked: true, resume: false, frozen: true, ..game }), notice: Some("He supuesto que la ventana del juego es «Sim.exe». Si no lo es, elige otro.".into()), mode: Mode::All, enabled: false, ..base.clone() }, now, false),
         scene::hud(&HudState { collapsed: true, ..base.clone() }, now, true),
         scene::hud(&HudState { collapsed: true, phase: grace, agents: busy[..1].to_vec(), ..base.clone() }, now, false),
         scene::hud(&HudState { phase: PhaseView::Prewarn { who: "codex · backend".into(), asks: true, until: now + 900, total: 1_500, keys: ["Ctrl+Alt+Z".into(), "Ctrl+Alt+X".into()] }, ..base }, now, false),

@@ -115,10 +115,14 @@ pub fn menu(owner: HWND, h: &HudState) -> Option<Action> {
         add(menu, "Marcar como leídos", read, Some(Action::MarkRead));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         add(menu, if h.game.is_some() { "Cambiar de juego…" } else { "Lanzar juego…" }, MF_ENABLED, Some(Action::OpenLauncher));
+        if h.game.as_ref().is_some_and(|g| g.frozen) {
+            add(menu, "Reanudar el juego congelado", MF_ENABLED, Some(Action::ThawGame));
+        }
         if let Some(g) = &h.game {
             add(menu, "Quitar la pausa al volver", check(g.resume), Some(Action::ToggleResume));
         }
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+        add(menu, "Ajustes…", MF_ENABLED, Some(Action::OpenSettings));
         if swap_win32::process::is_elevated(std::process::id()) != Some(true) {
             add(menu, "Reiniciar como administrador", MF_ENABLED, Some(Action::RestartAsAdmin));
         }

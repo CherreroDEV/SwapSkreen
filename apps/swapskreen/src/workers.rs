@@ -1,10 +1,13 @@
 //! Hilos auxiliares: observación por UIA y cambios de ventana.
 use crate::log::log;
+use std::path::PathBuf;
+use std::sync::Mutex;
 use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant};
 use swap_win32::airlock::Airlock;
 use swap_win32::input::KeyCombo;
 use swap_win32::monitor::Monitor;
+use swap_win32::suspend::Frozen;
 use swap_win32::surface::{self, Reached, Uia, View};
 use swap_win32::switcher::{self, Pair, PauseStrategy, SwitchError};
 use swap_win32::user_input::Key;
@@ -59,16 +62,36 @@ pub fn observer(out: impl Fn(Seen) + Send + 'static) -> Sender<Look> {
     tx
 }
 
+/// Congelar el juego al salir de él: programa vigilante y carpeta de datos.
+pub struct Freeze {
+    pub guard: PathBuf,
+    pub home: PathBuf,
+}
+
+/// Juego congelado, si lo hay. Al soltarlo se reanuda.
+static FROZEN: Mutex<Option<Frozen>> = Mutex::new(None);
+
+pub fn frozen() -> Option<WindowRef> {
+    FROZEN.lock().unwrap().as_ref().map(|f| f.game)
+}
+
+/// Devuelve si había algo que reanudar.
+pub fn thaw() -> bool {
+    FROZEN.lock().unwrap().take().is_some()
+}
+
 pub enum Job {
     /// `resume`: tecla que quita la pausa y espera previa, con el juego ya delante.
     ToGame { game: WindowRef, resume: Option<(KeyCombo, Duration)> },
-    ToDev { surface: String, game: Option<WindowRef>, pause: PauseStrategy },
+    ToDev { surface: String, game: Option<WindowRef>, pause: PauseStrategy, freeze: Option<Freeze> },
 }
 
 pub struct Switched {
     pub result: Result<String, String>,
     /// Se envió la tecla que quita la pausa.
     pub resumed: bool,
+    /// Algo que el usuario debe saber aunque el cambio haya ido bien.
+    pub note: Option<String>,
     /// Vista de la terminal al terminar un regreso.
     pub view: Option<View>,
 }
@@ -84,12 +107,14 @@ pub fn switcher(ready: Sender<isize>, out: impl Fn(Switched) + Send + 'static) -
         };
         let _ = ready.send(airlock.hwnd());
         for (job, monitor) in rx {
-            let mut resumed = false;
+            let (mut resumed, mut note) = (false, None);
             let (result, view) = match job {
                 Job::ToGame { game, resume } => (to_game(game, resume, &monitor, &mut resumed), None),
-                Job::ToDev { surface, game, pause } => to_dev(&surface, game, &pause, &monitor, &uia, &airlock),
+                Job::ToDev { surface, game, pause, freeze } => {
+                    to_dev(&surface, game, &pause, freeze, &monitor, &uia, &airlock, &mut note)
+                }
             };
-            out(Switched { result: result.map_err(|e| e.to_string()), resumed, view });
+            out(Switched { result: result.map_err(|e| e.to_string()), resumed, note, view });
         }
     });
     tx
@@ -106,19 +131,26 @@ fn to_game(
     resumed: &mut bool,
 ) -> Result<String, SwitchError> {
     let info = live(game).ok_or(SwitchError::GameGone)?;
+    if thaw() {
+        // Un juego recién reanudado aún no atiende a Windows.
+        std::thread::sleep(Duration::from_millis(80));
+    }
     switcher::focus_single(&info, monitor)?;
     let Some((key, delay)) = resume else { return Ok("al juego".into()) };
     *resumed = switcher::resume(&game, &key, delay);
     Ok(if *resumed { "al juego, sin pausa" } else { "al juego; no se ha podido quitar la pausa" }.into())
 }
 
+#[allow(clippy::too_many_arguments)] // Todo lo que necesita un cambio; solo se llama aquí.
 fn to_dev(
     target: &str,
     game: Option<WindowRef>,
     pause: &PauseStrategy,
+    freeze: Option<Freeze>,
     monitor: &Monitor,
     uia: &Uia,
     airlock: &Airlock,
+    note: &mut Option<String>,
 ) -> (Result<String, SwitchError>, Option<View>) {
     let Some(dev) = surface::hwnd_of(target).and_then(window::describe) else {
         return (Err(SwitchError::DevGone), None);
@@ -129,7 +161,18 @@ fn to_dev(
             .ok_or(SwitchError::GameGone)
             .and_then(|g| Pair::new(&dev, &g, monitor.clone()))
             .and_then(|p| {
-                p.to_dev_with(pause, airlock, || uia.select(target), |t| {
+                let prepare = || {
+                    if let Some(f) = &freeze {
+                        // Tiempo para que el juego suelte el ratón y sepa que ya no está delante.
+                        std::thread::sleep(Duration::from_millis(150));
+                        match Frozen::new(game, &f.guard, &f.home) {
+                            Ok(z) => *FROZEN.lock().unwrap() = Some(z),
+                            Err(e) => *note = Some(format!("El juego sigue en marcha: {e}.")),
+                        }
+                    }
+                    uia.select(target)
+                };
+                p.to_dev_with(pause, airlock, prepare, |t| {
                     reached = t.reached;
                     t.focus();
                 })
@@ -144,6 +187,9 @@ fn to_dev(
             })
         }
     };
+    if result.is_err() {
+        thaw();
+    }
     let text = result.map(|absorbed| {
         let place = match reached {
             Reached::Pane => "a su panel",

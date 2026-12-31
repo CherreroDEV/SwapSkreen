@@ -17,7 +17,29 @@ pub enum Incoming {
     Command(Command),
     /// Se ha vuelto a abrir la aplicación: mostrar el selector de juegos.
     OpenLauncher,
+    /// Abrir el juego de un perfil, por su acceso directo.
+    Launch(String),
+    GetConfig { reply: Reply },
+    PutConfig { body: Vec<u8>, reply: Reply },
 }
+
+/// Vía de respuesta para lo que solo el bucle principal puede contestar: estado HTTP y JSON.
+#[derive(Debug)]
+pub struct Reply(std::sync::mpsc::Sender<(u16, String)>);
+
+impl Reply {
+    pub fn send(self, status: u16, json: String) {
+        let _ = self.0.send((status, json));
+    }
+}
+
+// Una petición solo es igual a sí misma.
+impl PartialEq for Reply {
+    fn eq(&self, _: &Reply) -> bool {
+        false
+    }
+}
+impl Eq for Reply {}
 
 /// Último estado publicado, con espera por cambios.
 #[derive(Default)]
@@ -123,6 +145,19 @@ fn reply(r: Request, status: u16, body: &str) {
     let _ = r.respond(Response::from_string(body).with_status_code(status).with_header(json));
 }
 
+/// Con muchos perfiles de juego, la configuración no cabe en el límite de los hooks.
+const MAX_CONFIG: usize = 64 * 1024;
+
+/// Espera la respuesta en otro hilo: los hooks no pueden quedarse en cola detrás.
+fn answer_later(r: Request, rx: std::sync::mpsc::Receiver<(u16, String)>) {
+    std::thread::spawn(move || {
+        let (status, json) = rx
+            .recv_timeout(Duration::from_secs(3))
+            .unwrap_or((503, r#"{"error":"SwapSkreen no responde"}"#.into()));
+        reply(r, status, &json);
+    });
+}
+
 fn handle(shared: &Arc<Shared>, mut r: Request) {
     // Una web abierta en el navegador siempre delata su origen o usa otro nombre de host.
     if header(&r, "Origin").is_some() || header(&r, "Host") != Some(&shared.host) {
@@ -132,14 +167,15 @@ fn handle(shared: &Arc<Shared>, mut r: Request) {
     if !same(token.as_bytes(), shared.token.as_bytes()) {
         return reply(r, 401, r#"{"error":"token no válido"}"#);
     }
-    if r.body_length().is_some_and(|n| n > MAX_BODY) {
+    let max = if r.url() == "/v1/config" { MAX_CONFIG } else { MAX_BODY };
+    if r.body_length().is_some_and(|n| n > max) {
         return reply(r, 413, r#"{"error":"demasiado grande"}"#);
     }
     let mut body = Vec::new();
-    if r.as_reader().take(MAX_BODY as u64 + 1).read_to_end(&mut body).is_err() {
+    if r.as_reader().take(max as u64 + 1).read_to_end(&mut body).is_err() {
         return reply(r, 400, r#"{"error":"cuerpo ilegible"}"#);
     }
-    if body.len() > MAX_BODY {
+    if body.len() > max {
         return reply(r, 413, r#"{"error":"demasiado grande"}"#);
     }
     let url = r.url().to_owned();
@@ -169,8 +205,19 @@ fn handle(shared: &Arc<Shared>, mut r: Request) {
             Err(_) => reply(r, 400, r#"{"error":"orden desconocida"}"#),
         },
         (Method::Post, "/v1/launcher") => {
-            (shared.deliver)(Incoming::OpenLauncher);
+            let path = serde_json::from_slice::<serde_json::Value>(&body).ok().and_then(|v| Some(v["path"].as_str()?.to_owned()));
+            (shared.deliver)(path.map_or(Incoming::OpenLauncher, Incoming::Launch));
             reply(r, 202, r#"{"accepted":true}"#)
+        }
+        (Method::Get, "/v1/config") => {
+            let (tx, rx) = std::sync::mpsc::channel();
+            (shared.deliver)(Incoming::GetConfig { reply: Reply(tx) });
+            answer_later(r, rx)
+        }
+        (Method::Put, "/v1/config") => {
+            let (tx, rx) = std::sync::mpsc::channel();
+            (shared.deliver)(Incoming::PutConfig { body, reply: Reply(tx) });
+            answer_later(r, rx)
         }
         (Method::Get, "/v1/health") => reply(r, 200, r#"{"ok":true,"v":1}"#),
         (Method::Get, "/v1/state") => {

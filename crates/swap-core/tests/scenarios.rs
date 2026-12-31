@@ -994,3 +994,30 @@ fn weaker_layer_cannot_override_hooks() {
     uia(&mut s, "chat", Signal::PromptSubmitted);
     assert_eq!(s.state("chat"), Idle);
 }
+
+#[test]
+fn settings_change_while_running() {
+    let mut s = Sim::default();
+    s.prompt("A");
+    s.wait(1_000);
+    assert!(s.in_grace());
+    // Acortar la gracia no salta de golpe: la cuenta en marcha conserva su final.
+    let fx = s.e.apply_settings(s.now, Settings { grace_ms: 500, ..Settings::default() });
+    assert!(fx.is_empty() && s.in_grace());
+    s.wait(1_900);
+    assert_eq!(s.jumps(), 0);
+    s.wait(200);
+    assert_eq!(s.jumps(), 1);
+}
+
+#[test]
+fn return_policy_change_does_not_repeat_old_notices() {
+    let mut s = Sim::playing(Settings::default());
+    s.done("A");
+    s.cmd(Command::Postpone);
+    s.wait(100);
+    let before = s.returns().len();
+    let fx = s.e.apply_settings(s.now, Settings { return_policy: ReturnPolicy::All, ..Settings::default() });
+    assert!(fx.is_empty());
+    assert_eq!(s.returns().len(), before);
+}

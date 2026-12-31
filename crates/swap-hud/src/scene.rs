@@ -73,6 +73,7 @@ const I_PAUSE: &str = "\u{E769}";
 const I_FOLD: &str = "\u{E70E}";
 const I_UNFOLD: &str = "\u{E70D}";
 const I_FOLDER: &str = "\u{E838}";
+const I_GEAR: &str = "\u{E713}";
 const I_INFO: &str = "\u{E946}";
 
 const W: f32 = 316.0;
@@ -232,6 +233,7 @@ fn full(h: &HudState, now: Ms, pulse: bool) -> Scene {
     s.text(bx(36.0, 7.0, 74.0, 26.0), word, 13.0, INK, Font::Bold, Align::Left);
     s.hits.push((bx(8.0, 7.0, 102.0, 26.0), Action::ToggleEnabled));
     s.button(bx(116.0, 8.0, 104.0, 24.0), mode_name(h.mode), BUTTON, Action::CycleMode);
+    s.icon(bx(W - 70.0, 6.0, 28.0, 28.0), I_GEAR, 13.0, DIM, Some(Action::OpenSettings));
     s.icon(bx(W - 38.0, 6.0, 28.0, 28.0), I_FOLD, 10.0, DIM, Some(Action::ToggleCollapsed));
     s.rect(bx(1.0, 40.0, W - 2.0, 1.0), 0.0, LINE);
     let mut y = 46.0;
@@ -253,6 +255,11 @@ fn full(h: &HudState, now: Ms, pulse: bool) -> Scene {
         s.text(bx(72.0, y, 230.0, 20.0), "Quitar la pausa al volver", 12.0, DIM, Font::Text, Align::Left);
         s.hits.push((bx(36.0, y, 268.0, 20.0), Action::ToggleResume));
         y += 26.0;
+    }
+    if h.game.as_ref().is_some_and(|g| g.frozen) {
+        s.text(bx(38.0, y, 150.0, 22.0), "Juego congelado", 12.0, BLUE, Font::Text, Align::Left);
+        s.button(bx(W - 96.0, y, 84.0, 22.0), "Reanudar", BUTTON, Action::ThawGame);
+        y += 28.0;
     }
     if let Some(text) = h.admin_warning() {
         s.rect(bx(8.0, y, W - 16.0, 62.0), 8.0, 0xFF3A2E12);
@@ -388,7 +395,7 @@ mod tests {
     }
 
     fn game() -> GameView {
-        GameView { name: "Sim".into(), on_target: true, blocked: false, resume: false }
+        GameView { name: "Sim".into(), on_target: true, blocked: false, resume: false, frozen: false }
     }
 
     fn actions(s: &Scene) -> Vec<&Action> {
@@ -406,6 +413,7 @@ mod tests {
                 for phase in [PhaseView::None, PhaseView::Grace { until: 3_000, total: 3_000 }] {
                     let mut g = game();
                     g.blocked = n == 1;
+                    g.frozen = true;
                     let h = HudState {
                         agents: (0..n).map(|i| agent(i, AgentState::DoneUnread)).collect(),
                         game: Some(g), collapsed, phase, notice: Some("aviso".into()), ..HudState::default()
@@ -417,7 +425,7 @@ mod tests {
                     })) {
                         assert!(b.x >= 0.0 && b.y >= 0.0 && b.x + b.w <= s.w + 0.1 && b.y + b.h <= s.h + 0.1, "{n} {collapsed} {b:?} en {}x{}", s.w, s.h);
                     }
-                    assert!(s.h < 480.0);
+                    assert!(s.h < 520.0);
                 }
             }
         }

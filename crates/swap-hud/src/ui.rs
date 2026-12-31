@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 use std::time::Instant;
-use swap_win32::monitor::Rect;
+use swap_win32::monitor::{self, Rect};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
@@ -26,8 +26,8 @@ const TICK: usize = 1;
 #[derive(Clone, Debug, PartialEq)]
 pub enum UiEvent {
     Action(Action),
-    /// El HUD se ha soltado en otro sitio (0 a 1 dentro del espacio libre).
-    Moved { x: f32, y: f32 },
+    /// El HUD se ha soltado en otro sitio (0 a 1 dentro del espacio libre de ese monitor).
+    Moved { monitor: String, x: f32, y: f32 },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -414,9 +414,20 @@ impl State {
         }
         if p.dragging {
             if let Placement::Floating { area, x, y } = &mut self.view.placement {
-                let (w, h) = self.hud.size();
-                (*x, *y) = snap(self.hud.at.0, self.hud.at.1, w, h, area);
-                (self.emit)(UiEvent::Moved { x: *x, y: *y });
+                // Se queda en el monitor donde está el puntero, sea cual sea.
+                let at = cursor();
+                let all = monitor::enumerate().unwrap_or_default();
+                if let Some(m) = all.iter().find(|m| m.rect.contains(at.x, at.y)) {
+                    // Con otra escala cambia de tamaño: se conserva el punto por el que se sujetaba.
+                    let (w, h) = self.hud.size();
+                    let k = scale_of(&m.work) / self.hud.scale;
+                    let hold = |cursor: i32, edge: i32| cursor - ((cursor - edge) as f32 * k) as i32;
+                    let (left, top) = (hold(at.x, self.hud.at.0), hold(at.y, self.hud.at.1));
+                    let size = |n: i32| (n as f32 * k).ceil() as i32;
+                    *area = m.work;
+                    (*x, *y) = snap(left, top, size(w), size(h), area);
+                    (self.emit)(UiEvent::Moved { monitor: m.device_id.clone(), x: *x, y: *y });
+                }
             }
             self.redraw();
         } else if let Some(i) = self.hud.hit(lp).filter(|i| Some(*i) == p.hit) {

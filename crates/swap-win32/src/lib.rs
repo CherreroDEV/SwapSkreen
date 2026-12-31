@@ -9,6 +9,7 @@ pub mod launch;
 pub mod monitor;
 pub mod process;
 pub mod surface;
+pub mod suspend;
 pub mod switcher;
 pub mod user_input;
 pub mod window;

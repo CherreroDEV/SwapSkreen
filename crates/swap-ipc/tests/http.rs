@@ -119,3 +119,18 @@ fn stopping_removes_the_runtime_file() {
     assert!(!file.exists());
     assert!(Client::discover(&home, Duration::from_millis(50)).is_err());
 }
+
+#[test]
+fn config_waits_for_the_main_loop() {
+    let r = rig("config");
+    let client = r.client();
+    let caller = std::thread::spawn(move || client.put("/v1/config", &"x".repeat(MAX_BODY + 1)));
+    let Incoming::PutConfig { body, reply } = r.rx.recv_timeout(Duration::from_secs(3)).unwrap() else { panic!() };
+    assert_eq!(body.len(), MAX_BODY + 1);
+    // Un hook que llegue mientras tanto no espera.
+    let start = Instant::now();
+    r.client().post("/v1/events", &event("z")).unwrap();
+    assert!(start.elapsed() < Duration::from_millis(500));
+    reply.send(409, r#"{"error":"x"}"#.into());
+    assert_eq!(caller.join().unwrap(), Err(ClientError::Status(409, r#"{"error":"x"}"#.into())));
+}

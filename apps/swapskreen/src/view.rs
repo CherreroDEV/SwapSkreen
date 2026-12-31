@@ -21,10 +21,15 @@ pub enum Moment {
 
 /// `target` es `None` si el monitor objetivo está desconectado.
 pub fn placement(hud: &Hud, moment: Moment, target: Option<&Monitor>, all: &[Monitor]) -> Placement {
-    let Some(target) = target else { return Placement::Hidden };
+    // Donde lo dejó el usuario; si ese monitor no está, en el objetivo.
+    let home = all.iter().find(|m| m.device_id == hud.monitor).or(target);
+    let (Some(target), Some(home)) = (target, home) else { return Placement::Hidden };
+    let floating = Placement::Floating { area: home.work, x: hud.x, y: hud.y };
     match moment {
         Moment::Alert => Placement::Alert { area: target.rect },
-        Moment::Working => Placement::Floating { area: target.work, x: hud.x, y: hud.y },
+        Moment::Working => floating,
+        // En otro monitor no molesta al juego: se queda donde estaba.
+        Moment::InGame if home.device_id != target.device_id => floating,
         Moment::InGame if hud.in_game == HudInGame::Hidden => Placement::Hidden,
         Moment::InGame => {
             let mut others = all.iter().filter(|m| m.device_id != target.device_id);
@@ -65,6 +70,20 @@ mod tests {
         assert_eq!(placement(&h, Moment::InGame, Some(&one), &all), Placement::Hidden, "el elegido no está");
         assert_eq!(placement(&h, Moment::Alert, Some(&one), &all), Placement::Alert { area: one.rect });
         assert_eq!(placement(&h, Moment::Working, None, &all), Placement::Hidden);
+    }
+
+    #[test]
+    fn hud_lives_where_the_user_left_it() {
+        let (one, two) = (mon("1", 0), mon("2", -1920));
+        let all = [one.clone(), two.clone()];
+        let h = Hud { monitor: "2".into(), x: 0.0, y: 0.25, ..Hud::default() };
+        let there = Placement::Floating { area: two.work, x: 0.0, y: 0.25 };
+        assert_eq!(placement(&h, Moment::Working, Some(&one), &all), there);
+        assert_eq!(placement(&h, Moment::InGame, Some(&one), &all), there, "no se oculta: no estorba");
+        assert_eq!(placement(&h, Moment::Alert, Some(&one), &all), Placement::Alert { area: one.rect });
+        // Sin ese monitor vuelve al objetivo y cumple su regla.
+        assert_eq!(placement(&h, Moment::Working, Some(&one), &all[..1]), Placement::Floating { area: one.work, x: 0.0, y: 0.25 });
+        assert_eq!(placement(&h, Moment::InGame, Some(&one), &all[..1]), Placement::Hidden);
     }
 
     #[test]

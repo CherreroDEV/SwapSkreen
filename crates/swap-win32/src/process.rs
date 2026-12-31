@@ -3,7 +3,7 @@ use windows::Win32::Security::*;
 use windows::Win32::System::Threading::*;
 use windows::core::PWSTR;
 
-struct Owned(HANDLE);
+pub(crate) struct Owned(pub HANDLE);
 impl Drop for Owned {
     fn drop(&mut self) {
         unsafe {

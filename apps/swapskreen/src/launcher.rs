@@ -40,6 +40,10 @@ impl App {
         if let Some(g) = profile {
             target.exe = Some(g.exe.clone()).filter(|e| !e.is_empty());
         }
+        let defaults = Game::default();
+        let g = profile.unwrap_or(&defaults);
+        target.ignore = g.ignore_exes.clone();
+        target.min_width = g.min_window_width as i32;
         let name = profile.map(|g| g.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| target.name.clone());
         let windows = window::list();
         let open = profile.and_then(|g| windows.iter().find(|w| g.matches(&w.exe, &w.title))).cloned();
@@ -71,7 +75,7 @@ impl App {
 
     pub fn poll_launch(&mut self) {
         let now = self.now();
-        let Some(l) = self.launch.as_mut().filter(|_| self.game.is_none()) else { return self.watch_launch(false) };
+        let Some(l) = self.launch.as_mut() else { return self.watch_launch(false) };
         if now >= l.deadline {
             let (name, linked) = (l.name.clone(), l.linked);
             self.launch = None;
@@ -82,16 +86,29 @@ impl App {
             return;
         }
         let windows = window::list();
-        let found = l.watch.poll(now, &windows, self.monitor.handle, &self.config.general.dev_apps, |w| {
-            process::path(w.window.pid)
-        });
-        if let Some(f) = found {
+        let screen = self.monitor.rect;
+        let fills = |w: &window::WindowInfo| w.rect == screen && !w.minimized;
+        let mut ignore = self.config.general.dev_apps.clone();
+        let current = self.game.as_ref().and_then(|(g, _)| windows.iter().find(|w| w.window == *g));
+        if let Some(c) = current {
+            // Un juego a pantalla completa no se cambia por nada.
+            if fills(c) {
+                return;
+            }
+            ignore.push(c.exe.clone());
+        } else if self.game.is_some() {
+            return;
+        }
+        let found = l.watch.poll(now, &windows, self.monitor.handle, &ignore, |w| process::path(w.window.pid));
+        // Lo enlazado pudo ser un lanzador que sigue abierto: solo lo sustituye algo a pantalla completa.
+        if let Some(f) = found.filter(|f| current.is_none() || fills(&windows[f.index])) {
             let w = windows[f.index].clone();
             l.linked = true;
             let (path, name) = (l.path.clone(), l.name.clone());
             if !f.sure {
-                self.notice = Some(format!("Supongo que el juego es {}. Si no, elige otro.", w.exe));
+                self.notice = Some(format!("Supongo que el juego es {}. Si no, corrígelo en Ajustes.", w.exe));
             }
+            self.drop_game();
             self.link(&path, &name, w);
         }
     }

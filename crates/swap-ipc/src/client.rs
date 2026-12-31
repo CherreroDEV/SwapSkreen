@@ -30,6 +30,10 @@ impl Client {
         self.send("POST", path, body)
     }
 
+    pub fn put(&self, path: &str, body: &str) -> Result<String, ClientError> {
+        self.send("PUT", path, body)
+    }
+
     pub fn get(&self, path: &str) -> Result<String, ClientError> {
         self.send("GET", path, "")
     }

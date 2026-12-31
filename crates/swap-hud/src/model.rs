@@ -18,6 +18,9 @@ pub enum Action {
     Browse,
     CloseLauncher,
     DismissNotice,
+    OpenSettings,
+    /// Reanuda un juego congelado sin ir a él.
+    ThawGame,
     RestartAsAdmin,
     Quit,
 }
@@ -43,6 +46,8 @@ pub struct GameView {
     /// Es de administrador y SwapSkreen no.
     pub blocked: bool,
     pub resume: bool,
+    /// SwapSkreen ha congelado su proceso.
+    pub frozen: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

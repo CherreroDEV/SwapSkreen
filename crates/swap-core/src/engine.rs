@@ -106,6 +106,14 @@ impl Engine {
         &self.settings
     }
 
+    /// Cambia los ajustes en marcha. Una cuenta atrás ya empezada conserva su final, salvo que cambie el modo.
+    pub fn apply_settings(&mut self, now: Ms, settings: Settings) -> Vec<Effect> {
+        let mode = settings.mode;
+        let changed = mode != self.settings.mode;
+        self.settings = settings;
+        if changed { self.handle(now, Event::Command(Command::SetMode { mode })) } else { self.handle(now, Event::Tick) }
+    }
+
     /// `None`: el general. Vale desde el próximo aviso.
     pub fn set_prewarn(&mut self, ms: Option<Ms>) {
         self.prewarn_ms = ms;

@@ -30,6 +30,10 @@ pub struct Target {
     pub exe: Option<String>,
     /// Carpeta de instalación.
     pub dir: Option<PathBuf>,
+    /// Programas intermedios que no son el juego.
+    pub ignore: Vec<String>,
+    /// Anchura mínima de la ventana del juego, en píxeles.
+    pub min_width: i32,
 }
 
 fn com<T>(f: impl FnOnce() -> T) -> T {
@@ -257,19 +261,20 @@ impl Watch {
         let mut guess = None;
         for (index, w) in windows.iter().enumerate() {
             let exe = w.exe.to_lowercase();
-            let big = |x, y| w.minimized || (w.rect.width() >= x && w.rect.height() >= y);
-            if exe.is_empty() || NOT_GAMES.contains(&exe.as_str()) || ignore.iter().any(|i| i.eq_ignore_ascii_case(&exe)) {
+            let big = |height| w.minimized || (w.rect.width() >= self.target.min_width && w.rect.height() >= height);
+            let ignored = ignore.iter().chain(&self.target.ignore).any(|i| i.eq_ignore_ascii_case(&exe));
+            if exe.is_empty() || NOT_GAMES.contains(&exe.as_str()) || ignored {
                 continue;
             }
             let age = now.saturating_sub(*self.first_seen.entry(w.window.hwnd).or_insert(now));
             let known = self.target.exe.as_ref().is_some_and(|e| e.eq_ignore_ascii_case(&exe));
             let ours = known
                 || self.target.dir.as_ref().is_some_and(|d| path(w).is_some_and(|p| inside(&p, d)));
-            if ours && big(400, 300) && age >= 1_000 {
+            if ours && big(300) && age >= 1_000 {
                 return Some(Found { index, sure: true });
             }
-            let new = !self.before.contains(&w.window.hwnd) && w.monitor == monitor;
-            if self.target.dir.is_none() && self.target.exe.is_none() && new && big(640, 480) && age >= 3_000 {
+            let new = !self.before.contains(&w.window.hwnd) && w.monitor == monitor && w.class != "ConsoleWindowClass";
+            if self.target.dir.is_none() && self.target.exe.is_none() && new && big(480) && age >= 3_000 {
                 guess.get_or_insert(Found { index, sure: false });
             }
         }
@@ -355,6 +360,17 @@ mod tests {
         assert_eq!(w.poll(0, &list, 7, &[], path), None, "puede ser una pantalla de carga");
         assert_eq!(w.poll(1_000, &list, 7, &[], path), Some(Found { index: 2, sure: true }));
         assert_eq!(w.poll(9_000, &list[..2], 7, &[], path), None, "con carpeta conocida no se adivina");
+    }
+
+    #[test]
+    fn intermediate_windows_are_skipped() {
+        let t = Target { ignore: vec!["Updater.exe".into()], min_width: 800, ..Target::default() };
+        let mut w = Watch::new(t, &[]);
+        let mut console = win(1, "boot.exe", 900);
+        console.class = "ConsoleWindowClass".into();
+        let list = [console, win(2, "updater.exe", 900), win(3, "chica.exe", 700), win(4, "juego.exe", 900)];
+        w.poll(0, &list, 7, &[], |_| None);
+        assert_eq!(w.poll(3_000, &list, 7, &[], |_| None).map(|f| f.index), Some(3));
     }
 
     #[test]

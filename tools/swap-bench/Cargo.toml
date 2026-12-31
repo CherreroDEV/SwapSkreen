@@ -23,3 +23,7 @@ path = "src/bin/phase2.rs"
 [[bin]]
 name = "phase3"
 path = "src/bin/phase3.rs"
+
+[[bin]]
+name = "phase3live"
+path = "src/bin/phase3live.rs"

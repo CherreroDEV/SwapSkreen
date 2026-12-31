@@ -1,5 +1,6 @@
 //! Bucle principal: convierte lo que ocurre en Windows en eventos del motor y ejecuta sus efectos.
 use crate::launcher::Launch;
+use crate::live::{check_keys, hotkey_command, register_hotkeys};
 use crate::log::log;
 use crate::view::{self, Moment};
 use crate::binder::{self, Enter, Enters};
@@ -26,7 +27,6 @@ use windows::Win32::System::Console::SetConsoleCtrlHandler;
 use windows::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
-use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, w};
 
@@ -49,7 +49,7 @@ const POLL_MS: u32 = 250;
 const ENTER_PROMPT: u64 = 2_000;
 const ENTER_SESSION: u64 = 10_000;
 
-static WINDOW: AtomicIsize = AtomicIsize::new(0);
+pub static WINDOW: AtomicIsize = AtomicIsize::new(0);
 
 fn post(msg: u32, wp: usize) {
     unsafe {
@@ -101,6 +101,7 @@ pub enum Msg {
 }
 
 struct AgentInfo {
+    source: String,
     label: String,
     pid: u32,
     ancestors: Vec<u32>,
@@ -117,11 +118,11 @@ struct PendingBind {
 }
 
 pub struct App {
-    home: PathBuf,
+    pub home: PathBuf,
     pub config: Config,
     pub monitor: Monitor,
-    monitors: Vec<Monitor>,
-    engine: Engine,
+    pub monitors: Vec<Monitor>,
+    pub engine: Engine,
     board: Arc<StateBoard>,
     tx: Sender<Msg>,
     look: Sender<Look>,
@@ -135,7 +136,7 @@ pub struct App {
     restarts: u32,
     pub game: Option<(WindowRef, Game)>,
     game_blocked: bool,
-    game_on_target: bool,
+    pub game_on_target: bool,
     pub launch: Option<Launch>,
     pub ui: Ui,
     pub notice: Option<String>,
@@ -146,7 +147,11 @@ pub struct App {
     /// Interruptor rápido: solo para esta sesión.
     resume: Option<bool>,
     admin: bool,
-    game_arg: Option<String>,
+    pub game_arg: Option<String>,
+    /// Monitor objetivo elegido durante un cambio en curso.
+    pub next_monitor: Option<Monitor>,
+    /// Último suceso recibido de cada tipo de agente.
+    sources: HashMap<String, u64>,
     front: isize,
     listening: bool,
     polling: bool,
@@ -174,14 +179,18 @@ pub fn run(start: Start) -> Result<(), String> {
         let (exe, title_pattern) = if by_exe { (text, String::new()) } else { (String::new(), text) };
         config.games.insert(0, Game { exe, title_pattern, ..Game::default() });
     }
-    for g in &config.games {
-        for key in [g.pause_key.as_str(), g.resume_key()] {
-            KeyCombo::parse(key).map_err(|e| format!("tecla de pausa de {:?}: {e}", g.name))?;
-        }
+    check_keys(&config).map_err(|(field, e)| format!("{field}: {e}"))?;
+    if swap_win32::suspend::recover(&home) {
+        log!("Reanudado un juego que quedó congelado.");
     }
     let hwnd = create_window().map_err(|e| e.to_string())?;
     WINDOW.store(hwnd, Ordering::Relaxed);
-    let (hotkeys, taken) = register_hotkeys(hwnd, &config)?;
+    let taken = register_hotkeys(hwnd, &config.hotkeys);
+    let taken = (!taken.is_empty()).then(|| {
+        let list: Vec<&str> = taken.iter().map(|(_, text)| text.as_str()).collect();
+        log!("Atajos que ya usa otro programa: {}", list.join(", "));
+        format!("Atajo ocupado por otro programa: {}.", list.join(", "))
+    });
     let (tx, rx) = mpsc::channel();
     let board = Arc::new(StateBoard::default());
     let (s1, s2, s3, s4) = (sender(&tx), sender(&tx), sender(&tx), sender(&tx));
@@ -222,6 +231,8 @@ pub fn run(start: Start) -> Result<(), String> {
         resume: None,
         admin: process::is_elevated(std::process::id()) == Some(true),
         game_arg,
+        next_monitor: None,
+        sources: HashMap::new(),
         front: 0,
         listening: false,
         polling: false,
@@ -253,7 +264,10 @@ pub fn run(start: Start) -> Result<(), String> {
     }
     app.refresh_front();
     app.dispatch(Event::Tick);
-    app.pump(rx, &hotkeys);
+    app.pump(rx);
+    if workers::thaw() {
+        log!("Juego reanudado al cerrar.");
+    }
     drop(server);
     // Retira el HUD y el icono de la bandeja.
     drop(app);
@@ -286,48 +300,16 @@ fn create_window() -> windows::core::Result<isize> {
     }
 }
 
-/// Un atajo ocupado no impide arrancar: se devuelve un aviso con los que faltan.
-fn register_hotkeys(hwnd: isize, config: &Config) -> Result<(Vec<Command>, Option<String>), String> {
-    let h = &config.hotkeys;
-    let list = [
-        (&h.force_game, Command::ForceGame),
-        (&h.toggle_automation, Command::ToggleEnabled),
-        (&h.next_ready, Command::NextReady),
-        (&h.mark_read, Command::MarkRead { agent: None }),
-        (&h.postpone_return, Command::Postpone),
-        (&h.return_no_pause, Command::ReturnToAgent { agent: None, pause: false }),
-    ];
-    let (mut out, mut taken) = (Vec::new(), Vec::new());
-    for (i, (text, command)) in list.into_iter().enumerate() {
-        let combo = KeyCombo::parse(text).map_err(|e| format!("atajo {text:?}: {e}"))?;
-        let mut mods = MOD_NOREPEAT;
-        for m in &combo.modifiers {
-            mods |= match VIRTUAL_KEY(*m) {
-                VK_CONTROL => MOD_CONTROL,
-                VK_MENU => MOD_ALT,
-                _ => MOD_SHIFT,
-            };
-        }
-        if unsafe { RegisterHotKey(Some(HWND(hwnd as _)), i as i32, mods, combo.key as u32) }.is_err() {
-            log!("El atajo {text} ya lo usa otro programa.");
-            taken.push(text.as_str());
-        }
-        out.push(command);
-    }
-    let notice = (!taken.is_empty()).then(|| format!("Atajo ocupado por otro programa: {}.", taken.join(", ")));
-    Ok((out, notice))
-}
-
 impl App {
-    fn pump(&mut self, rx: Receiver<Msg>, hotkeys: &[Command]) {
+    fn pump(&mut self, rx: Receiver<Msg>) {
         let mut msg = MSG::default();
         while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
             match msg.message {
                 WM_CLOSE => return,
                 WM_HOTKEY => {
-                    if let Some(c) = hotkeys.get(msg.wParam.0) {
+                    if let Some(c) = hotkey_command(msg.wParam.0) {
                         self.note_user_input();
-                        self.dispatch(Event::Command(c.clone()));
+                        self.dispatch(Event::Command(c));
                     }
                 }
                 WM_INPUT => {
@@ -379,8 +361,25 @@ impl App {
             Msg::Ipc(Incoming::Command(c)) => self.dispatch(Event::Command(c)),
             Msg::Ipc(Incoming::Event(e)) => self.agent_event(e),
             Msg::Ipc(Incoming::OpenLauncher) => self.open_launcher(),
+            // Solo lo que ya está en un perfil: la red local no elige qué se ejecuta.
+            Msg::Ipc(Incoming::Launch(path)) => {
+                if self.config.games.iter().any(|g| !path.is_empty() && g.launch_path == path) {
+                    self.launch(path);
+                }
+            }
+            Msg::Ipc(Incoming::GetConfig { reply }) => {
+                let (status, json) = self.get_config();
+                reply.send(status, json);
+            }
+            Msg::Ipc(Incoming::PutConfig { body, reply }) => {
+                let (status, json) = self.put_config(&body);
+                reply.send(status, json);
+            }
             Msg::Ui(UiEvent::Action(a)) => self.act(a),
-            Msg::Ui(UiEvent::Moved { x, y }) => self.save(|c| (c.hud.x, c.hud.y) = (x, y)),
+            Msg::Ui(UiEvent::Moved { monitor, x, y }) => self.save(|c| {
+                c.hud.monitor = monitor.clone();
+                (c.hud.x, c.hud.y) = (x, y);
+            }),
             Msg::LaunchFailed(path, e) => self.launch_failed(&path, e),
             Msg::Elevated(Ok(())) => post(WM_CLOSE, 0),
             Msg::Elevated(Err(e)) => self.notify(format!("Sigo sin permisos de administrador: {e}")),
@@ -432,6 +431,12 @@ impl App {
             }
             Action::DismissNotice => {
                 self.notice = None;
+                return self.dispatch(Event::Tick);
+            }
+            Action::OpenSettings => return self.open_settings(),
+            Action::ThawGame => {
+                workers::thaw();
+                self.ledger.forget();
                 return self.dispatch(Event::Tick);
             }
             Action::OpenLauncher => return self.open_launcher(),
@@ -538,6 +543,7 @@ impl App {
                 on_target: self.game_on_target,
                 blocked: self.game_blocked,
                 resume: self.resumes(),
+                frozen: workers::frozen().is_some(),
             }),
             launching: self.launch.as_ref().filter(|l| !l.linked).map(|l| l.name.clone()),
             agents,
@@ -553,6 +559,8 @@ impl App {
 
     fn agent_event(&mut self, e: WireEvent) {
         self.check_front();
+        let now = self.now();
+        self.sources.insert(e.source.clone(), now);
         let id = e.agent();
         if e.kind == Kind::SessionEnded {
             return self.forget(&id);
@@ -564,7 +572,7 @@ impl App {
                 log!("  Se ejecuta como administrador: Windows no dejará volver a su ventana. Usa un perfil sin elevar.");
             }
             let pid = e.origin.agent_pid;
-            let info = AgentInfo { label, pid, ancestors: e.origin.ancestor_pids.clone(), surface: None, on_target: true, elevated: e.origin.elevated };
+            let info = AgentInfo { source: e.source.clone(), label, pid, ancestors: e.origin.ancestor_pids.clone(), surface: None, on_target: true, elevated: e.origin.elevated };
             self.agents.insert(id.clone(), info);
             if process::started_at(pid) == Some(e.origin.agent_started_at) {
                 let (tx, id) = (self.tx.clone(), id.clone());
@@ -647,7 +655,7 @@ impl App {
     }
 
     /// Un agente en el otro monitor se muestra, pero no provoca ningún cambio.
-    fn check_monitors(&mut self) {
+    pub fn check_monitors(&mut self) {
         let target = self.monitor.handle;
         self.game_on_target = self.game.as_ref().is_none_or(|(g, _)| monitor::of_window(g.hwnd) == target);
         let mut changed = Vec::new();
@@ -678,11 +686,11 @@ impl App {
                 .is_some_and(|exe| self.config.general.dev_apps.iter().any(|d| d.eq_ignore_ascii_case(&exe)))
     }
 
-    fn switching(&self) -> bool {
+    pub fn switching(&self) -> bool {
         matches!(self.engine.snapshot().phase, Phase::ToGame | Phase::ToDev { .. })
     }
 
-    fn refresh_front(&mut self) {
+    pub fn refresh_front(&mut self) {
         let front = window::foreground();
         // Sin ventana activa o en mitad de un cambio nuestro: aún no significa nada.
         if front == 0 || front == self.airlock || self.switching() {
@@ -698,6 +706,8 @@ impl App {
             self.ledger.forget();
         }
         if in_game {
+            // Entró a mano en un juego congelado.
+            workers::thaw();
             self.context(Place::Game, None);
         } else if self.is_dev(front) {
             let _ = self.look.send(Look::Front { hwnd: front });
@@ -775,7 +785,7 @@ impl App {
         }
     }
 
-    fn find_game(&mut self) {
+    pub fn find_game(&mut self) {
         // Mientras se abre uno elegido, no se enlaza otro que siga abierto.
         let opening = self.launch.as_ref().is_some_and(|l| !l.linked);
         if self.game.as_ref().is_some_and(|(w, _)| w.is_valid()) || self.config.games.is_empty() || opening {
@@ -815,6 +825,7 @@ impl App {
     pub fn drop_game(&mut self) {
         self.engine.set_prewarn(None);
         self.game_blocked = false;
+        workers::thaw();
         self.ledger.forget();
         if self.game.take().is_some() {
             self.dispatch(Event::GameAvailable(false));
@@ -859,7 +870,12 @@ impl App {
 
     pub fn dispatch(&mut self, event: Event) {
         let now = self.now();
-        for effect in self.engine.handle(now, event) {
+        let effects = self.engine.handle(now, event);
+        self.carry_out(effects);
+    }
+
+    pub fn carry_out(&mut self, effects: Vec<Effect>) {
+        for effect in effects {
             self.execute(effect);
         }
         let snap = self.engine.snapshot();
@@ -907,7 +923,7 @@ impl App {
             Effect::ToGame => {
                 if let Some(game) = game {
                     let g = self.game.as_ref().map(|(_, g)| g).expect("hay juego");
-                    let send = self.ledger.should_resume((game.pid, game.started_at), self.resumes(), g.resume_always);
+                    let send = (g.pause != Pause::Suspend || g.resume_always) && self.ledger.should_resume((game.pid, game.started_at), self.resumes(), g.resume_always);
                     let resume = send.then(|| {
                         let key = KeyCombo::parse(g.resume_key()).expect("validada al cargar");
                         (key, Duration::from_millis(g.resume_delay_ms))
@@ -932,7 +948,11 @@ impl App {
                     Some(g) if g.pause == Pause::Native => PauseStrategy::Native,
                     _ => PauseStrategy::None,
                 };
-                let job = Job::ToDev { surface, game: game.filter(|_| from_game), pause };
+                let freeze = profile.filter(|g| from_game && g.pause == Pause::Suspend && g.suspend_confirmed).and_then(|_| {
+                    let guard = std::env::current_exe().ok()?;
+                    Some(workers::Freeze { guard, home: self.home.clone() })
+                });
+                let job = Job::ToDev { surface, game: game.filter(|_| from_game), pause, freeze };
                 let _ = self.jobs.send((job, self.monitor.clone()));
             }
             Effect::Prewarn { agent } => {
@@ -962,6 +982,10 @@ impl App {
             }
             None => {}
         }
+        if s.note.is_some() {
+            self.ledger.forget();
+            self.notice = s.note.clone();
+        }
         if let (Err(e), true) = (&s.result, !to_game) {
             self.notice = Some(format!("No he podido volver: {e}."));
         }
@@ -974,6 +998,9 @@ impl App {
             self.context(Place::Dev, Some(v));
         }
         self.dispatch(Event::SwitchDone { ok });
+        if let Some(m) = self.next_monitor.take() {
+            self.set_monitor(m);
+        }
         self.refresh_front();
     }
 
@@ -990,10 +1017,20 @@ impl App {
         let mut v = serde_json::to_value(snap).expect("serializable");
         if let Some(list) = v["agents"].as_array_mut() {
             for (json, a) in list.iter_mut().zip(&snap.agents) {
+                json["source"] = self.agents.get(&a.id).map(|i| i.source.clone()).into();
+                json["elevated"] = self.agents.get(&a.id).is_some_and(|i| i.elevated).into();
                 json["label"] = self.label(&a.id).into();
                 json["app"] = self.host_app(&a.id).into();
             }
         }
+        v["sources"] = serde_json::to_value(&self.sources).expect("serializable");
+        v["game"] = match &self.game {
+            Some((_, g)) => serde_json::json!({
+                "name": g.name, "exe": g.exe, "blocked": self.game_blocked, "on_target": self.game_on_target,
+                "frozen": workers::frozen().is_some(),
+            }),
+            None => serde_json::Value::Null,
+        };
         self.board.publish(v.to_string());
         let line = self.describe(snap);
         if line != self.last_line {

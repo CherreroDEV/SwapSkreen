@@ -1,5 +1,5 @@
 //! HUD, selector de juegos e icono de bandeja. No conoce el motor: recibe un modelo y devuelve acciones.
-mod dialog;
+pub mod dialog;
 mod model;
 pub mod paint;
 mod place;

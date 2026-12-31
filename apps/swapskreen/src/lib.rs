@@ -3,6 +3,7 @@ mod app;
 mod binder;
 mod hooks;
 mod launcher;
+mod live;
 mod log;
 mod view;
 mod workers;
@@ -28,6 +29,9 @@ lo mismo sin consola y ofrece elegir un juego. Sin --game se usa la lista [[game
 
 pub fn cli() {
     swap_win32::init_dpi();
+    if run_guard() {
+        return;
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args[..] {
@@ -46,9 +50,25 @@ pub fn cli() {
     }
 }
 
+/// `--guard <pid> <inicio>`: este proceso solo vigila que un juego no se quede congelado.
+fn run_guard() -> bool {
+    let a: Vec<String> = std::env::args().skip(1).collect();
+    let [flag, pid, started] = &a[..] else { return false };
+    if flag != "--guard" {
+        return false;
+    }
+    if let (Ok(pid), Ok(started)) = (pid.parse(), started.parse()) {
+        swap_win32::suspend::guard(pid, started);
+    }
+    true
+}
+
 /// Sin consola. Si ya hay una instancia, le pide que muestre el selector de juegos.
 pub fn windowless() {
     swap_win32::init_dpi();
+    if run_guard() {
+        return;
+    }
     let mut args = std::env::args().skip(1);
     let (mut game, mut replaced) = (None, None);
     while let Some(a) = args.next() {

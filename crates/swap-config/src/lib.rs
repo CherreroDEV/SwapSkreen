@@ -40,6 +40,8 @@ pub enum Detection {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Hud {
+    /// Monitor donde se dejó. Vacío, o si no está conectado: el objetivo.
+    pub monitor: String,
     pub in_game: HudInGame,
     /// Vacío: el primer monitor que no sea el objetivo.
     pub secondary_monitor: String,
@@ -73,6 +75,7 @@ pub enum Corner {
 impl Default for Hud {
     fn default() -> Self {
         Hud {
+            monitor: String::new(),
             in_game: HudInGame::Hidden,
             secondary_monitor: String::new(),
             secondary_corner: Corner::TopRight,
@@ -118,6 +121,8 @@ pub struct Game {
     pub pause: Pause,
     pub pause_key: String,
     pub pause_delay_ms: u64,
+    /// El usuario ha leído la advertencia de `suspend` para este juego.
+    pub suspend_confirmed: bool,
     /// Aviso antes de volver; sin valor, el general.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prewarn_ms: Option<u64>,
@@ -128,6 +133,10 @@ pub struct Game {
     /// Vacía: la misma que `pause_key`.
     pub resume_key: String,
     pub resume_delay_ms: u64,
+    /// Programas intermedios que no son el juego: actualizadores, consolas, lanzadores.
+    pub ignore_exes: Vec<String>,
+    /// Al buscar el juego, no se tienen en cuenta ventanas más estrechas (píxeles).
+    pub min_window_width: u32,
     /// Acceso directo o programa con el que se abre.
     pub launch_path: String,
     /// Segundos desde 1970; ordena los recientes.
@@ -141,6 +150,8 @@ pub enum Pause {
     Key,
     Native,
     None,
+    /// Congelar el proceso. Un anti-cheat puede sancionarlo.
+    Suspend,
 }
 
 impl Default for Config {
@@ -219,11 +230,14 @@ impl Default for Game {
             pause: Pause::Key,
             pause_key: "Esc".into(),
             pause_delay_ms: 120,
+            suspend_confirmed: false,
             prewarn_ms: None,
             resume_on_enter: false,
             resume_always: false,
             resume_key: String::new(),
             resume_delay_ms: 120,
+            ignore_exes: Vec::new(),
+            min_window_width: 640,
             launch_path: String::new(),
             last_played: 0,
         }
@@ -253,34 +267,67 @@ pub fn home() -> PathBuf {
 impl Config {
     pub fn parse(text: &str) -> Result<Config, String> {
         let c: Config = toml::from_str(text).map_err(|e| e.to_string())?;
-        let a = &c.automation;
-        if c.version != 1 {
-            return Err(format!("versión de configuración no admitida: {}", c.version));
-        }
-        if !(500..=10_000).contains(&a.grace_ms) {
-            return Err("grace_ms debe estar entre 500 y 10000".into());
-        }
-        if a.visible_read_ms < 1_000 {
-            return Err("visible_read_ms debe ser 1000 o más".into());
-        }
-        if a.user_active_ms < 5_000 {
-            return Err("user_active_ms debe ser 5000 o más".into());
-        }
-        if !(0.0..=1.0).contains(&c.hud.x) || !(0.0..=1.0).contains(&c.hud.y) {
-            return Err("hud.x y hud.y deben estar entre 0 y 1".into());
-        }
-        if !(30..=100).contains(&c.hud.opacity) {
-            return Err("hud.opacity debe estar entre 30 y 100".into());
-        }
-        for (i, d) in c.desktop_agents.iter().enumerate() {
-            if d.id.is_empty() || d.exe.is_empty() {
-                return Err("cada [[desktop_agents]] necesita id y exe".into());
-            }
-            if c.desktop_agents[..i].iter().any(|o| o.id == d.id) {
-                return Err(format!("id repetido en [[desktop_agents]]: {}", d.id));
-            }
-        }
+        c.validate().map_err(|(field, e)| format!("{field}: {e}"))?;
         Ok(c)
+    }
+
+    /// Campo que falla y motivo.
+    pub fn validate(&self) -> Result<(), (String, String)> {
+        let fail = |field: &str, why: &str| Err((field.to_owned(), why.to_owned()));
+        let a = &self.automation;
+        if self.version != 1 {
+            return fail("version", "versión de configuración no admitida");
+        }
+        for (field, value, min, max) in [
+            ("automation.grace_ms", a.grace_ms, 500, 10_000),
+            ("automation.reevaluate_after_idle_ms", a.reevaluate_after_idle_ms, 1_000, 600_000),
+            ("automation.visible_read_ms", a.visible_read_ms, 1_000, 600_000),
+            ("automation.user_active_ms", a.user_active_ms, 5_000, 3_600_000),
+            ("automation.prewarn_ms", a.prewarn_ms, 0, 30_000),
+            ("automation.postpone_ms", a.postpone_ms, 1_000, 3_600_000),
+            ("hud.opacity", self.hud.opacity.into(), 30, 100),
+        ] {
+            if !(min..=max).contains(&value) {
+                return fail(field, &format!("debe estar entre {min} y {max}"));
+            }
+        }
+        if !(0.0..=1.0).contains(&self.hud.x) || !(0.0..=1.0).contains(&self.hud.y) {
+            return fail("hud.x", "la posición debe estar entre 0 y 1");
+        }
+        for (i, g) in self.games.iter().enumerate() {
+            let field = |name: &str| format!("games.{i}.{name}");
+            if g.pause == Pause::Suspend && !g.suspend_confirmed {
+                return fail(&field("pause"), "`suspend` exige aceptar antes su advertencia (suspend_confirmed)");
+            }
+            if g.pause_delay_ms > 5_000 || g.resume_delay_ms > 5_000 || g.prewarn_ms.is_some_and(|p| p > 30_000) {
+                return fail(&field("pause_delay_ms"), "hay una espera demasiado larga");
+            }
+        }
+        for (i, d) in self.desktop_agents.iter().enumerate() {
+            if d.id.is_empty() || d.exe.is_empty() {
+                return fail("desktop_agents", "cada uno necesita id y exe");
+            }
+            if self.desktop_agents[..i].iter().any(|o| o.id == d.id) {
+                return fail("desktop_agents", &format!("id repetido: {}", d.id));
+            }
+        }
+        Ok(())
+    }
+
+    /// Identifica el contenido del archivo, también si se editó a mano.
+    pub fn revision(dir: &Path) -> String {
+        // FNV-1a: detecta cambios, no protege de nada.
+        let text = std::fs::read(dir.join("config.toml")).unwrap_or_default();
+        format!("{:016x}", text.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x100_0000_01b3)))
+    }
+
+    /// Guarda y conserva el archivo anterior como `config.toml.bak`.
+    pub fn save_with_backup(&self, dir: &Path) -> std::io::Result<()> {
+        let path = dir.join("config.toml");
+        if path.exists() {
+            std::fs::copy(&path, dir.join("config.toml.bak"))?;
+        }
+        self.save(dir)
     }
 
     /// Juegos que se pueden abrir, del más reciente al más antiguo.
@@ -372,6 +419,7 @@ mod tests {
             "version = 2",
             "[[desktop_agents]]\nname = \"sin id\"",
             "[[desktop_agents]]\nid=\"a\"\nexe=\"x\"\n[[desktop_agents]]\nid=\"a\"\nexe=\"y\"",
+            "[[games]]\nexe = \"a.exe\"\npause = \"suspend\"",
             "[hud]\nx = 1.5",
             "[hud]\nopacity = 5",
             "[hud]\nin_game = \"encima\"",
@@ -405,6 +453,19 @@ mod tests {
         assert_eq!(c.hotkeys.return_no_pause, "Ctrl+Alt+X");
         assert_eq!(c.games[0].resume_key(), "P");
         assert!(!c.games[0].resume_on_enter);
+    }
+
+    #[test]
+    fn revision_follows_the_file() {
+        let dir = std::env::temp_dir().join(format!("swaprev-{}", std::process::id()));
+        let mut c = Config::load(&dir).unwrap();
+        let before = Config::revision(&dir);
+        assert_eq!(before, Config::revision(&dir));
+        c.general.sound = false;
+        c.save_with_backup(&dir).unwrap();
+        assert_ne!(before, Config::revision(&dir));
+        assert_eq!(Config::parse(&std::fs::read_to_string(dir.join("config.toml.bak")).unwrap()).unwrap(), Config::default());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

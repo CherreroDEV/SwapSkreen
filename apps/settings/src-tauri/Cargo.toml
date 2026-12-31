@@ -1,0 +1,29 @@
+[package]
+name = "swapskreen-settings"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Aparte del núcleo: Tauri no debe influir en sus dependencias ni en su compilación.
+[workspace]
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+serde_json = "1"
+swap-config = { path = "../../../crates/swap-config" }
+swap-hud = { path = "../../../crates/swap-hud" }
+swap-ipc = { path = "../../../crates/swap-ipc" }
+swap-win32 = { path = "../../../crates/swap-win32" }
+tauri = "2"
+windows = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Diagnostics_Debug", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_TextServices", "Win32_UI_WindowsAndMessaging"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

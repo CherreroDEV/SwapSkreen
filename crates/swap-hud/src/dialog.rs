@@ -1,5 +1,5 @@
 use windows::Win32::Foundation::HWND;
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::*;
 use windows::core::w;
@@ -8,6 +8,8 @@ use windows::core::w;
 /// No sigue los accesos directos: interesa el propio `.lnk` o `.url`.
 pub fn pick_game(owner: HWND) -> Option<String> {
     unsafe {
+        // Quien llama puede no haber preparado COM en su hilo.
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
         d.SetOptions(d.GetOptions().ok()? | FOS_NODEREFERENCELINKS | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM).ok()?;
         let _ = d.SetTitle(w!("Elige el juego o su acceso directo"));

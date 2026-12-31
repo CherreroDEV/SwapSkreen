@@ -2,3 +2,7 @@
 /apps/settings/node_modules
 /apps/settings/dist
 *.log
+/apps/settings/ui/js
+/apps/settings/src-tauri/target
+/apps/settings/src-tauri/gen
+/dist
