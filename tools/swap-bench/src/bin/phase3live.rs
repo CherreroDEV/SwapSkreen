@@ -139,6 +139,13 @@ fn scenario(bin: &Path, dir: &Path, target: &Monitor, other: &Monitor, game_pid:
     let from = grab(r);
     // Se suelta a pocos píxeles del borde izquierdo del otro monitor.
     let to = (other.work.left + 15 + (from.0 - r.left), other.work.top + other.work.height() / 2);
+    // Las notificaciones de Windows salen en esa misma esquina y recibirían el clic.
+    let under = || unsafe { GetAncestor(WindowFromPoint(POINT { x: from.0, y: from.1 }), GA_ROOT).0 as isize };
+    let hud = t.hud().unwrap().0;
+    if under() != hud {
+        println!("         el HUD está tapado por {:?} ({:?}); espero a que se quite", window::title(under()), window::exe(under()));
+        t.until(15_000, |_| under() == hud);
+    }
     drag(from, to);
     let ok = t.until(2_000, |t| t.hud().is_some_and(|h| h.1.left == other.work.left && inside(&h.1, &other.work)));
     t.check(&format!("se arrastra al Monitor 2 (X={}) y se pega a su borde", other.rect.left), ok);
@@ -148,6 +155,9 @@ fn scenario(bin: &Path, dir: &Path, target: &Monitor, other: &Monitor, game_pid:
     t.check("sin quitar el foco a la terminal", ok);
     let parked = t.hud().unwrap().1;
 
+    if std::env::args().any(|a| a == "drag") {
+        return t.failures; // solo el arrastre, para repetirlo muchas veces
+    }
     println!("2. Ajustes en caliente");
     let stale = config(&t.client);
     let ok = put(&t.client, |c| c["automation"]["grace_ms"] = 600.into()).is_ok();
