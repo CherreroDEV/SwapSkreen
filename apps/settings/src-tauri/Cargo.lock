@@ -2574,7 +2574,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "swap-config"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "swap-core",
@@ -2583,14 +2583,14 @@ dependencies = [
 
 [[package]]
 name = "swap-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "swap-hud"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "swap-core",
  "swap-win32",
@@ -2599,7 +2599,7 @@ dependencies = [
 
 [[package]]
 name = "swap-ipc"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "getrandom 0.3.4",
  "serde",
@@ -2611,7 +2611,7 @@ dependencies = [
 
 [[package]]
 name = "swap-win32"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde_json",
  "windows 0.101.0",
@@ -2619,7 +2619,7 @@ dependencies = [
 
 [[package]]
 name = "swapskreen-settings"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde_json",
  "swap-config",

@@ -1,20 +1,56 @@
-# Compila todo y deja lo necesario para usar SwapSkreen en `dist`.
+# Genera `dist` desde cero: cuatro programas, la guía y sus sumas. Descarga dependencias la primera vez.
+#   .\tools\build.ps1          compila y empaqueta
+#   .\tools\build.ps1 -Zip     además, un .zip en target
+param([switch] $Zip)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
-$env:PATH = "$HOME\.cargo\bin;$env:PATH"
-function Invoke-Step($what) { if ($LASTEXITCODE) { throw "Falló: $what" } }
+$cargo = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$HOME\.cargo" }
+$rustup = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { "$HOME\.rustup" }
+$env:PATH = "$cargo\bin;$env:PATH"
+function Assert-Ok($what) { if ($LASTEXITCODE) { throw "Falló: $what" } }
 
-Push-Location "$root\apps\settings"
+# Rust incrusta en el programa la ruta de cada archivo compilado, con el nombre del usuario.
+# `/Brepro` quita la fecha: el mismo código produce los mismos bytes.
+$flags = "--remap-path-prefix=$root=swapskreen", "--remap-path-prefix=$cargo=cargo", "--remap-path-prefix=$rustup=rustup",
+    '-Clink-arg=/Brepro', '-Clink-arg=/PDBALTPATH:%_PDB%'
+$before = $env:CARGO_ENCODED_RUSTFLAGS, $env:CARGO_TARGET_DIR
 try {
-    if (-not (Test-Path node_modules)) { npm ci --no-fund --no-audit; Invoke-Step 'npm ci' }
-    npx tsc; Invoke-Step 'tsc'
-    Push-Location src-tauri
-    try { cargo build --release; Invoke-Step 'panel' } finally { Pop-Location }
-} finally { Pop-Location }
-Push-Location $root
-try { cargo build --release -p swapskreen -p swap-hook; Invoke-Step 'núcleo' } finally { Pop-Location }
+    $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]0x1f
+    Push-Location "$root\apps\settings"
+    try {
+        npm ci --no-fund --no-audit --silent; Assert-Ok 'npm ci'
+        npx tsc; Assert-Ok 'tsc'
+        $env:CARGO_TARGET_DIR = "$root\target\dist-panel"
+        Push-Location src-tauri
+        try { cargo build --release --locked; Assert-Ok 'panel' } finally { Pop-Location }
+    } finally { Pop-Location }
+    $env:CARGO_TARGET_DIR = "$root\target\dist-core"
+    Push-Location $root
+    try { cargo build --release --locked -p swapskreen -p swap-hook; Assert-Ok 'núcleo' } finally { Pop-Location }
+} finally { $env:CARGO_ENCODED_RUSTFLAGS, $env:CARGO_TARGET_DIR = $before }
 
-New-Item -ItemType Directory -Force "$root\dist" | Out-Null
-Copy-Item "$root\target\release\swapskreen.exe", "$root\target\release\swapskreenw.exe", "$root\target\release\swap-hook.exe",
-    "$root\apps\settings\src-tauri\target\release\swapskreen-settings.exe" "$root\dist" -Force
-Get-ChildItem "$root\dist\*.exe" | Select-Object Name, @{ n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } }
+$out = "$root\dist"
+if (Test-Path $out) {
+    # Solo lo que genera este script; si hay algo más, no es suyo.
+    $mine = 'swapskreen.exe', 'swapskreenw.exe', 'swap-hook.exe', 'swapskreen-settings.exe', 'LEEME.md', 'SHA256SUMS.txt'
+    Get-ChildItem $out | Where-Object Name -In $mine | Remove-Item -Force
+    $rest = Get-ChildItem $out; if ($rest) { throw "dist contiene archivos ajenos: $($rest.Name -join ', ')" }
+}
+New-Item -ItemType Directory -Force $out | Out-Null
+Copy-Item "$root\target\dist-core\release\swapskreen.exe", "$root\target\dist-core\release\swapskreenw.exe",
+    "$root\target\dist-core\release\swap-hook.exe", "$root\target\dist-panel\release\swapskreen-settings.exe" $out
+Copy-Item "$root\docs\guia.md" "$out\LEEME.md"
+
+# Ningún programa puede llevar dentro rutas o el nombre de quien lo compiló.
+$bad = foreach ($f in Get-ChildItem "$out\*.exe") {
+    $b = [IO.File]::ReadAllBytes($f)
+    $text = [Text.Encoding]::Latin1.GetString($b) + [Text.Encoding]::Unicode.GetString($b) + [Text.Encoding]::Unicode.GetString($b, 1, $b.Length - 1)
+    foreach ($p in $HOME, $HOME.Replace('\', '/'), $root, "\$env:USERNAME\", "/$env:USERNAME/") {
+        if ($text.IndexOf($p, [StringComparison]::OrdinalIgnoreCase) -ge 0) { "$($f.Name): contiene una ruta personal" }
+    }
+}
+if ($bad) { $bad | Select-Object -Unique | Write-Host; throw 'Paquete descartado: contiene rutas personales' }
+
+Get-ChildItem $out -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content "$out\SHA256SUMS.txt"
+if ($Zip) { Compress-Archive "$out\*" "$root\target\SwapSkreen.zip" -Force }
+Get-ChildItem $out | Select-Object Name, @{ n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } }

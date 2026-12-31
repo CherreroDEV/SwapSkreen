@@ -17,6 +17,7 @@ SwapSkreen es una aplicación para Windows 11 que cambia sola entre tus agentes 
 | Codex CLI | Hooks |
 | ChatGPT Desktop, «Trabaja con Codex» | Los mismos hooks de Codex |
 | Claude Desktop, pestaña Chat | Lee en su ventana si está respondiendo. Se activa en Ajustes |
+| Chats en el navegador y otras apps | Último recurso, por ventana: tecla de envío y quietud de la imagen. Se activa en Ajustes |
 
 ## Cómo funciona
 
@@ -24,7 +25,7 @@ SwapSkreen es una aplicación para Windows 11 que cambia sola entre tus agentes 
 2. Un motor decide cuándo saltar. No lo hace si estás escribiendo o si queda algo por leer.
 3. Antes de volver avisa, pausa el juego y absorbe las teclas que estuvieras pulsando, para que ninguna apruebe un permiso por accidente.
 
-Un HUD pequeño muestra el estado de cada agente, y un icono en la bandeja da acceso al resto.
+Un HUD pequeño muestra en qué trabaja cada agente y su estado, y un icono en la bandeja da acceso al resto.
 
 | Atajo | Acción |
 |---|---|
@@ -35,17 +36,17 @@ Un HUD pequeño muestra el estado de cada agente, y un icono en la bandeja da ac
 | `Ctrl+Alt+X` | Volver sin pausar |
 | `Ctrl+Alt+P` | Pausar o activar SwapSkreen |
 
-## Estado
+## Instalar y usar
 
-| Fase | Contenido | Estado |
-|---|---|---|
-| 0 | [Arquitectura](docs/fase-0-arquitectura.md) | Aprobada |
-| 1 | Cambio de ventana fiable ([resultados](docs/fase-1-resultados.md)) | Terminada |
-| 2 | Motor adaptativo y hooks ([resultados](docs/fase-2-resultados.md)) | Terminada |
-| 3 | HUD, bandeja, lanzador y ajustes ([resultados](docs/fase-3-resultados.md)) | Terminada |
-| 4 | Apps de escritorio sin hooks, pruebas de estrés y empaquetado | En curso |
+No hay todavía una versión compilada para descargar: se compila en un par de minutos (abajo). El resultado es una carpeta con cuatro programas que se copia a donde quieras, sin instalador ni administrador.
 
-Todavía no hay versiones compiladas para descargar.
+1. Abre `swapskreenw.exe` y elige un juego: `.exe`, acceso directo o enlace de Steam o Epic. Úsalo en **ventana sin bordes**.
+2. En **Ajustes → Agentes y hooks**, instala los hooks de Claude Code y Codex. Verás los cambios antes de aplicarlos y se guarda una copia de tu archivo.
+3. En Codex, escribe `/hooks` y aprueba los de SwapSkreen. Hasta entonces los ignora. Con eso también funciona ChatGPT Desktop en «Trabaja con Codex».
+4. Para seguir la pestaña Chat de Claude Desktop, marca **Seguir** en esa misma página.
+5. Si quieres que se abra con Windows, actívalo en **Ajustes → Flujo, atajos y sonido**.
+
+La **[guía completa](docs/guia.md)** explica el uso diario, los problemas habituales, cómo actualizar y cómo **desinstalar sin dejar restos**. También va dentro del paquete como `LEEME.md`.
 
 ## Compilar
 
@@ -60,7 +61,7 @@ Necesitas Windows 11 con WebView2 (viene incluido), y:
 .\tools\build.ps1
 ```
 
-Descarga las dependencias la primera vez y deja los programas en `dist`:
+Descarga las dependencias la primera vez y deja en `dist` el paquete limpio, con sus sumas SHA-256. El script elimina las rutas del equipo donde se compila y se detiene si encuentra alguna. El mismo código, con las mismas herramientas, produce los mismos bytes.
 
 | Programa | Uso |
 |---|---|
@@ -69,16 +70,15 @@ Descarga las dependencias la primera vez y deja los programas en `dist`:
 | `swapskreen-settings.exe` | Panel de ajustes; se abre desde el HUD o la bandeja |
 | `swap-hook.exe` | Lo ejecutan los hooks de los agentes |
 
-## Primeros pasos
+## Estado
 
-1. Abre `dist\swapskreenw.exe`. Te ofrecerá elegir un juego: `.exe`, acceso directo o enlace de Steam o Epic.
-2. En **Ajustes → Agentes y hooks**, instala los de Claude Code y Codex. Verás los cambios antes de aplicarlos y se guarda una copia de tu archivo.
-3. En Codex, escribe `/hooks` y aprueba los de SwapSkreen. Hasta entonces los ignora.
-4. Pon el juego en **ventana sin bordes**.
-
-La configuración está en `%USERPROFILE%\.swapskreen\config.toml`.
-
-**Para quitarlo:** desinstala los hooks desde el mismo sitio, sal desde la bandeja y borra `dist` y `%USERPROFILE%\.swapskreen`.
+| Fase | Contenido | Estado |
+|---|---|---|
+| 0 | [Arquitectura](docs/fase-0-arquitectura.md) | Aprobada |
+| 1 | Cambio de ventana fiable ([resultados](docs/fase-1-resultados.md)) | Terminada |
+| 2 | Motor adaptativo y hooks ([resultados](docs/fase-2-resultados.md)) | Terminada |
+| 3 | HUD, bandeja, lanzador y ajustes ([resultados](docs/fase-3-resultados.md)) | Terminada |
+| 4 | Apps de escritorio, estrés y empaquetado ([resultados](docs/fase-4-resultados.md)) | En revisión |
 
 ## Avisos
 
