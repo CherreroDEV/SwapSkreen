@@ -17,6 +17,7 @@ SwapSkreen es una aplicación para Windows 11 que cambia sola entre tus agentes 
 | Codex CLI | Hooks |
 | ChatGPT Desktop, «Trabaja con Codex» | Los mismos hooks de Codex |
 | Claude Desktop, pestaña Chat | Lee en su ventana si está respondiendo. Se activa en Ajustes |
+| ChatGPT Desktop, chat normal | Igual. Se activa en Ajustes, aparte del anterior |
 | Chats en el navegador y otras apps | Último recurso, por ventana: tecla de envío y quietud de la imagen. Se activa en Ajustes |
 
 ## Cómo funciona
@@ -43,7 +44,7 @@ No hay todavía una versión compilada para descargar: se compila en un par de m
 1. Abre `swapskreenw.exe` y elige un juego: `.exe`, acceso directo o enlace de Steam o Epic. Úsalo en **ventana sin bordes**.
 2. En **Ajustes → Agentes y hooks**, instala los hooks de Claude Code y Codex. Verás los cambios antes de aplicarlos y se guarda una copia de tu archivo.
 3. En Codex, escribe `/hooks` y aprueba los de SwapSkreen. Hasta entonces los ignora. Con eso también funciona ChatGPT Desktop en «Trabaja con Codex».
-4. Para seguir la pestaña Chat de Claude Desktop, marca **Seguir** en esa misma página.
+4. Para seguir la pestaña Chat de Claude Desktop o el chat normal de ChatGPT Desktop, marca **Seguir** en cada uno, en esa misma página.
 5. Si quieres que se abra con Windows, actívalo en **Ajustes → Flujo, atajos y sonido**.
 
 La **[guía completa](docs/guia.md)** explica el uso diario, los problemas habituales, cómo actualizar y cómo **desinstalar sin dejar restos**. También va dentro del paquete como `LEEME.md`.

@@ -291,7 +291,8 @@ El instalador hace copia de seguridad, muestra el diff, fusiona sin tocar otros 
 | Claude Desktop, pestaña Code | Hooks [Comprobado con la app real] | Ventana; no la conversación concreta |
 | ChatGPT Desktop («Trabaja con Codex») | Hooks de Codex [Comprobado con la app real] | Ventana |
 | Claude Desktop, pestaña Chat | UIA [Comprobado con la app real]; se activa en Ajustes | Ventana |
-| Web | Pendiente, Fase 4 | Ventana, y pestaña del navegador si UIA la expone |
+| ChatGPT Desktop, chat normal | UIA [Comprobado con la app real]; se activa en Ajustes. El botón de modo decide si es chat o Codex | Ventana |
+| Web y otras apps | Tecla de envío y quietud de la imagen; se activa por ventana | Ventana; no elige la pestaña |
 
 Las sesiones no interactivas (`claude -p`, `codex exec`) y los subagentes no se registran.
 

@@ -21,6 +21,7 @@ Abre **Ajustes** con el engranaje del HUD o desde la bandeja, y ve a **Agentes y
 | **Claude Code** (terminal o Claude Desktop) | **Instalar…**, revisa el cambio y **Aplicar**. Vale para las sesiones nuevas |
 | **Codex CLI** y **ChatGPT Desktop** («Trabaja con Codex») | **Instalar…** y **Aplicar**. Después abre Codex, escribe `/hooks` y aprueba los de SwapSkreen: hasta entonces los ignora |
 | **Claude Desktop, pestaña Chat** | Marca **Seguir**. SwapSkreen lee en su ventana si está respondiendo |
+| **ChatGPT Desktop, chat normal** | Marca **Seguir**. En «Trabaja con Codex» no hace nada: de eso se encargan los hooks |
 | **Un chat en el navegador u otra aplicación** | **Otras ventanas → Añadir ventana…**, escribe parte de su título y marca **Vigilar**. Es el último recurso: supone que termina cuando la ventana deja de moverse 6 segundos |
 
 Antes de tocar un archivo tuyo se guarda una copia en `%USERPROFILE%\.swapskreen\backups`.
@@ -61,6 +62,7 @@ Antes de tocar un archivo tuyo se guarda una copia en `%USERPROFILE%\.swapskreen
 - **El HUD muestra un escudo.** El juego o la terminal son de administrador y Windows no deja controlarlos. Mejor usa un perfil de terminal sin elevar.
 - **Un agente dice «sin localizar».** Envíale un mensaje: se localiza con el siguiente `Enter`.
 - **Codex no aparece.** Falta aprobar los hooks con `/hooks`.
+- **Claude o ChatGPT no se siguen.** Abre su ventana y ejecuta `swapskreen.exe chats`: dice qué reconoce en cada una, sin mostrar tus textos.
 - **Diagnóstico:** `swapskreen.exe status`, y el registro en `%USERPROFILE%\.swapskreen\logs`.
 
 ## Actualizar
