@@ -6,7 +6,7 @@ SwapSkreen es una aplicación para Windows 11 que cambia sola entre tus agentes 
 
 - **Todo ocurre en un monitor.** El otro no se toca.
 - **Funciona sin conexión.** Sin telemetría, sin cuentas y sin servicios externos.
-- **Ligera.** Medido en 10 minutos de reposo: 24,9 MB de RAM y 0,003 % de un núcleo.
+- **Ligera.** Medido en 10 minutos de reposo: 25 MB de RAM y 0,008 % de un núcleo.
 - **Respeta los juegos.** No inyecta código ni lee su memoria.
 
 ## Qué agentes sigue

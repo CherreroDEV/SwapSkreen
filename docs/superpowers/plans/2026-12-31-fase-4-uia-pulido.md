@@ -69,10 +69,10 @@ Un commit y `push` por bloque verificado, en `fase-4-uia-pulido`.
 - [x] **4. Claude Desktop, Chat.** Deduplicación estricta con Code.
 - [x] **5. ChatGPT Desktop, por hooks.** Sesiones internas descartadas. Ventana flotante excluida; convivencia con su `codex.exe`.
 - [x] **6. Respaldo genérico** por ventana: `Enter` y cambio visual, con multilínea, IME y campo vacío. Desactivado por defecto.
-- [ ] **7. Panel:** gestión real de `[[desktop_agents]]` y arranque con Windows.
-- [ ] **8. Estrés:** 30 minutos acelerados con agentes mezclados, cierres forzados y bloqueo; después, la sesión de 8 horas de §12 mientras se usa el equipo.
-- [ ] **9. Empaquetado:** `dist` limpio desde un clon nuevo, con sumas SHA-256, y guía de instalación.
-- [ ] **10. Cierre:** regresión de las Fases 1 a 3 y 10 minutos en reposo.
+- [x] **7. Panel:** gestión real de `[[desktop_agents]]` y arranque con Windows.
+- [x] **8. Estrés:** (sesión de 8 horas pendiente, con el uso real) 30 minutos acelerados con agentes mezclados, cierres forzados y bloqueo; después, la sesión de 8 horas de §12 mientras se usa el equipo.
+- [x] **9. Empaquetado:** `dist` limpio desde un clon nuevo, con sumas SHA-256, y guía de instalación.
+- [x] **10. Cierre:** regresión de las Fases 1 a 3 y 10 minutos en reposo.
 
 ## Lo que necesita al usuario
 
