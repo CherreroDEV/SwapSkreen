@@ -1,5 +1,7 @@
 # Fase 3: HUD, bandeja y ajustes. Plan de implementación
 
+Estado: **aprobado**, con dos requisitos añadidos (lanzador y reanudación).
+
 **Objetivo:** ver y controlar SwapSkreen sin terminal: HUD nativo, icono de bandeja y panel de ajustes bajo demanda.
 
 **Arquitectura:** el HUD recibe un modelo ya calculado y devuelve órdenes; no conoce el motor. El núcleo es el único que escribe `config.toml`. El panel es otro proceso: su parte Rust habla con el núcleo y la página web nunca ve el token.
@@ -35,6 +37,29 @@ Nada se instala de forma global. La caché de Cargo y la carpeta de compilación
 6. **`--game`** crea un perfil temporal que nunca se guarda.
 7. **Panel compilado aparte** del workspace, para que Tauri no afecte al núcleo ni a sus tiempos de compilación.
 8. **Reiniciar como administrador:** la instancia nueva espera a que la vieja termine. Si cancelas el aviso de Windows, todo sigue igual. Los agentes reaparecen con su siguiente suceso.
+
+### Lanzador de juegos
+
+- **Cuándo sale:** al abrir `swapskreenw.exe` si no hay un juego conocido abierto ni se pasó `--game`. También desde la bandeja y el HUD.
+- **Qué ofrece:** juegos recientes, "Elegir juego" (diálogo en el Escritorio) y "Ahora no" (modo escucha).
+- **`.lnk`:** se lee su destino para saber qué ventana esperar, y se abre el propio acceso directo, para respetar argumentos y carpeta.
+- **`.url`:** solo protocolos de lanzadores conocidos (`steam`, `com.epicgames.launcher`, `uplay`, `ubisoft`, `origin2`, `link2ea`, `battlenet`, `goggalaxy`). Una dirección web o `file:` se rechaza con un mensaje.
+- **Qué ventana es la del juego:**
+  1. la del `.exe` ya conocido por su perfil;
+  2. una cuyo programa esté en la carpeta del juego (Steam y Epic la publican en sus manifiestos; en `.lnk` y `.exe` es la del destino);
+  3. si no hay carpeta: una ventana nueva del monitor objetivo, grande, que dure 3 s y no sea de un lanzador ni de desarrollo. Se avisa de que es una suposición.
+- Espera hasta 5 minutos. Si durante ese tiempo la ventana elegida se cierra y aparece otra válida, se corrige el perfil: era un lanzador o una pantalla de carga.
+- **Si SwapSkreen es administrador**, el juego se abre a través del Explorador, para no contagiarle el permiso.
+- `Game` gana `launch_path` y `last_played`.
+
+### Reanudar al entrar
+
+- `Game { resume_on_enter, resume_always, resume_key, resume_delay_ms }`. `resume_key` vacía usa `pause_key`; la espera es de 120 ms tras verificar el foco.
+- La tecla se envía si SwapSkreen pausó el juego en el regreso anterior, o si `resume_always` está activo.
+- **No** se envía en el primer salto, tras "Volver sin pausar", si el juego es otro proceso o si entraste a mano entretanto.
+- Antes de enviarla se espera a que sueltes los modificadores (`Ctrl+Esc` abre Inicio) y se comprueba que el juego sigue delante.
+- Con `native`, perder el foco cuenta como pausa salvo en "Volver sin pausar".
+- El interruptor rápido del HUD y la bandeja vale para la sesión y no modifica el perfil.
 
 ## Puntos de revisión
 
@@ -74,6 +99,10 @@ Nada se instala de forma global. La caché de Cargo y la carpeta de compilación
 - `suspend` con proceso vigilante; `resume_on_enter` solo si SwapSkreen envió la pausa y no hubo entrada después.
 - Pruebas con el juego falso: matar SwapSkreen con el juego suspendido lo reanuda.
 
+### 6 bis. Lanzador
+`swap-win32::launch`, `swap-hud`, `apps/swapskreen`
+- Pruebas: `.url` con protocolos permitidos y rechazados; manifiesto de Steam; elección entre ventanas candidatas; juego falso abierto desde un `.lnk` real y enlazado solo.
+
 ### 7. Panel de ajustes (requiere descargar Tauri)
 `apps/settings`
 - Cuatro secciones del alcance aprobado. Hooks: ver diff, instalar y desinstalar con el instalador existente. Claude Chat y ChatGPT Desktop, visibles como "disponible en Fase 4".
@@ -85,4 +114,4 @@ Nada se instala de forma global. La caché de Cargo y la carpeta de compilación
 - HUD oculto y aparcado, con el juego falso y con uno real. Tiempos de fotograma con y sin HUD.
 - `docs/fase-3-resultados.md` y prueba del usuario con varios agentes.
 
-Las tareas 1 a 6 no necesitan descargar nada grande.
+Orden: 1, 3, 4, 5, 6 bis y la reanudación de 6; después 2, el resto de 6, 7 y 8.
