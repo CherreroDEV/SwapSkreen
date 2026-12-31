@@ -39,7 +39,7 @@ Un HUD pequeño muestra en qué trabaja cada agente y su estado, y un icono en l
 
 ## Instalar y usar
 
-No hay todavía una versión compilada para descargar: se compila en un par de minutos (abajo). El resultado es una carpeta con cuatro programas que se copia a donde quieras, sin instalador ni administrador.
+**[Descargar la última versión](https://github.com/NerfOneR/SwapSkreen/releases/latest)**: un `.zip` con cuatro programas que se descomprime donde quieras, sin instalador ni administrador. No están firmados, así que Windows SmartScreen puede avisar la primera vez; puedes comprobar sus sumas SHA-256 o compilarlo tú (abajo).
 
 1. Abre `swapskreenw.exe` y elige un juego: `.exe`, acceso directo o enlace de Steam o Epic. Úsalo en **ventana sin bordes**.
 2. En **Ajustes → Agentes y hooks**, instala los hooks de Claude Code y Codex. Verás los cambios antes de aplicarlos y se guarda una copia de tu archivo.
@@ -79,7 +79,7 @@ Descarga las dependencias la primera vez y deja en `dist` el paquete limpio, con
 | 1 | Cambio de ventana fiable ([resultados](docs/fase-1-resultados.md)) | Terminada |
 | 2 | Motor adaptativo y hooks ([resultados](docs/fase-2-resultados.md)) | Terminada |
 | 3 | HUD, bandeja, lanzador y ajustes ([resultados](docs/fase-3-resultados.md)) | Terminada |
-| 4 | Apps de escritorio, estrés y empaquetado ([resultados](docs/fase-4-resultados.md)) | En revisión |
+| 4 | Apps de escritorio, estrés y empaquetado ([resultados](docs/fase-4-resultados.md)) | Terminada |
 
 ## Avisos
 
@@ -109,3 +109,7 @@ cargo test --workspace
 ```
 
 Las pruebas completas de `tools` toman el control del teclado y del ratón mientras duran.
+
+## Licencia
+
+[MIT](LICENSE).

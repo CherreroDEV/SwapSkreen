@@ -2,7 +2,7 @@
 
 ## Instalar
 
-1. Copia la carpeta a un sitio fijo, por ejemplo `%USERPROFILE%\Apps\SwapSkreen`. No necesita administrador.
+1. Descomprime el `.zip` y copia la carpeta a un sitio fijo, por ejemplo `%USERPROFILE%\Apps\SwapSkreen`. No necesita administrador.
 2. Abre `swapskreenw.exe`. Aparecen el HUD, el icono de la bandeja y el selector de juegos.
 3. Los programas no están firmados: Windows puede avisar la primera vez. Comprueba antes las sumas de `SHA256SUMS.txt`.
 

@@ -1,6 +1,6 @@
 # Fase 4: resultados
 
-Fecha: 2026-12-31 · Rama `fase-4-uia-pulido` · Versión 1.0.0, **pendiente de fusionar**
+Fecha: 2026-12-31 · Rama `fase-4-uia-pulido` · Publicada como **v1.0.0**
 
 HUD con señales animadas y títulos de tarea, apps de escritorio, respaldo genérico, arranque con Windows, estrés y empaquetado.
 

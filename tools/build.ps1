@@ -1,6 +1,6 @@
 # Genera `dist` desde cero: cuatro programas, la guía y sus sumas. Descarga dependencias la primera vez.
 #   .\tools\build.ps1          compila y empaqueta
-#   .\tools\build.ps1 -Zip     además, un .zip en target
+#   .\tools\build.ps1 -Zip     además, el .zip de la versión y sus sumas, en target\release-files
 param([switch] $Zip)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -32,7 +32,7 @@ try {
 $out = "$root\dist"
 if (Test-Path $out) {
     # Solo lo que genera este script; si hay algo más, no es suyo.
-    $mine = 'swapskreen.exe', 'swapskreenw.exe', 'swap-hook.exe', 'swapskreen-settings.exe', 'LEEME.md', 'SHA256SUMS.txt'
+    $mine = 'swapskreen.exe', 'swapskreenw.exe', 'swap-hook.exe', 'swapskreen-settings.exe', 'LEEME.md', 'LICENSE', 'SHA256SUMS.txt'
     Get-ChildItem $out | Where-Object Name -In $mine | Remove-Item -Force
     $rest = Get-ChildItem $out; if ($rest) { throw "dist contiene archivos ajenos: $($rest.Name -join ', ')" }
 }
@@ -40,6 +40,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 Copy-Item "$root\target\dist-core\release\swapskreen.exe", "$root\target\dist-core\release\swapskreenw.exe",
     "$root\target\dist-core\release\swap-hook.exe", "$root\target\dist-panel\release\swapskreen-settings.exe" $out
 Copy-Item "$root\docs\guia.md" "$out\LEEME.md"
+Copy-Item "$root\LICENSE" $out
 
 # Ningún programa puede llevar dentro rutas o el nombre de quien lo compiló.
 $bad = foreach ($f in Get-ChildItem "$out\*.exe") {
@@ -52,5 +53,14 @@ $bad = foreach ($f in Get-ChildItem "$out\*.exe") {
 if ($bad) { $bad | Select-Object -Unique | Write-Host; throw 'Paquete descartado: contiene rutas personales' }
 
 Get-ChildItem $out -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content "$out\SHA256SUMS.txt"
-if ($Zip) { Compress-Archive "$out\*" "$root\target\SwapSkreen.zip" -Force }
+if ($Zip) {
+    $version = [regex]::Match((Get-Content "$root\Cargo.toml" -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value
+    $files = "$root\target\release-files"; New-Item -ItemType Directory -Force "$files\SwapSkreen" | Out-Null
+    Get-ChildItem "$files\SwapSkreen" | Remove-Item -Force
+    Copy-Item "$out\*" "$files\SwapSkreen"
+    $name = "SwapSkreen-v$version-win64.zip"
+    Compress-Archive "$files\SwapSkreen" "$files\$name" -Force
+    # Las del paquete y, además, la del propio .zip.
+    @("$((Get-FileHash "$files\$name").Hash.ToLower())  $name") + (Get-Content "$out\SHA256SUMS.txt") | Set-Content "$files\SHA256SUMS.txt"
+}
 Get-ChildItem $out | Select-Object Name, @{ n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } }
