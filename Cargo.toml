@@ -10,6 +10,12 @@ publish = false
 [workspace.dependencies]
 swap-win32 = { path = "crates/swap-win32" }
 windows = "0.101"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+swap-core = { path = "crates/swap-core" }
+swap-config = { path = "crates/swap-config" }
+swap-ipc = { path = "crates/swap-ipc" }
+swap-adapters = { path = "crates/swap-adapters" }
 
 [profile.release]
 lto = "thin"
