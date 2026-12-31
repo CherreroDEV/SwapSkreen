@@ -1,8 +1,24 @@
-/target
-/apps/settings/node_modules
-/apps/settings/dist
+# Compilación
+target/
+dist/
+node_modules/
+/apps/settings/ui/js/
+/apps/settings/src-tauri/gen/
+
+# Datos de uso: nunca deben publicarse
+.swapskreen/
+logs/
+backups/
+runtime.json
+suspended.txt
+config.toml.bak
 *.log
-/apps/settings/ui/js
-/apps/settings/src-tauri/target
-/apps/settings/src-tauri/gen
-/dist
+*.tmp
+.env*
+
+# Editores y sistema
+.vs/
+.idea/
+.vscode/
+Thumbs.db
+desktop.ini

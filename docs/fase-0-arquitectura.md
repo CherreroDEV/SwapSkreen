@@ -22,11 +22,11 @@ Aprovechar los tiempos de espera de los agentes de IA para jugar o simular **en 
 
 **Fuera de alcance:** aprobar permisos por ti, leer o guardar el contenido de los prompts, saltarse un anti-cheat, soporte para otros sistemas operativos.
 
-## 2. Lo que he encontrado en tu equipo
+## 2. Punto de partida en el equipo de desarrollo
 
 | Hallazgo | Consecuencia |
 |---|---|
-| **6 de tus 7 perfiles de Windows Terminal tienen `elevate: true`** [Comprobado]. La ventana abierta ahora no está elevada. | Windows impide que una app normal envíe teclas a una elevada o la controle. Para ti es el caso normal, no un caso borde. Ver §9.3. |
+| **Los perfiles de Windows Terminal pueden abrirse como administrador (`elevate: true`)** [Comprobado]. | Windows impide que una app normal envíe teclas a una elevada o la controle. Con esos perfiles es el caso normal, no un caso borde. Ver §9.3. |
 | No hay Rust, SDK de .NET ni enlazador de C++ [Comprobado]. Solo el runtime de .NET 8. | Cualquier stack exige instalar herramientas en la Fase 1. |
 | .NET 8 dejó de tener soporte el 10-11-2026 [Comprobado]. | La alternativa en C# tendría que ser .NET 10 LTS. |
 | Claude Code 2.1.358 y Codex 0.180.0. Ambos con hooks de prompt, permiso, fin e interrupción [Comprobado]. | Codex **no** necesita wrapper ni leer sus JSONL. Quedan como plan B. |
@@ -264,7 +264,7 @@ Mismos eventos: `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PermissionReq
 
 **Codex ignora los hooks nuevos hasta que los apruebas con `/hooks`.** El asistente lo explicará y mostrará "pendiente de confianza" hasta recibir el primer evento. No usará la opción que se salta esa revisión.
 
-Plan B: vigilar los JSONL de sesión. En tu última sesión aparecen `task_started` y `task_complete` [Comprobado], pero OpenAI advierte que ese formato no es estable.
+Plan B: vigilar los JSONL de sesión. En sesiones reales aparecen `task_started` y `task_complete` [Comprobado], pero OpenAI advierte que ese formato no es estable.
 
 ### 6.3 Relé `swap-hook.exe`
 
@@ -463,7 +463,7 @@ El problema: una sola ventana y a menudo un solo proceso para todas las pestaña
 
 ### 9.3 Ventanas elevadas
 
-Tus perfiles elevados afectan a: enviar teclas, recibir Raw Input, leer UIA y dar foco. `SendInput` además **no informa** de que UIPI lo bloqueó.
+Los perfiles elevados afectan a: enviar teclas, recibir Raw Input, leer UIA y dar foco. `SendInput` además **no informa** de que UIPI lo bloqueó.
 
 - Se consulta la elevación de cada ventana al vincularla y el HUD muestra un escudo.
 - Opciones claras: **(a)** quitar `elevate` del perfil usado para los agentes, o **(b)** "Reiniciar SwapSkreen como administrador".

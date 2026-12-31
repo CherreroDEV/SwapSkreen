@@ -1,0 +1,99 @@
+# SwapSkreen
+
+Juega mientras tus agentes de IA trabajan, **en el mismo monitor**.
+
+SwapSkreen es una aplicación para Windows 11 que cambia sola entre tus agentes de programación (Claude Code, Codex CLI) y un juego o simulador. Cuando todos están ocupados, te lleva al juego. Cuando uno termina o pide permiso, pausa el juego y te devuelve a su ventana, pestaña y panel exactos.
+
+- **Todo ocurre en un monitor.** El otro no se toca.
+- **Funciona sin conexión.** Sin telemetría, sin cuentas y sin servicios externos.
+- **Ligera.** Medido en 10 minutos de reposo: 24,9 MB de RAM y 0,003 % de un núcleo.
+- **Respeta los juegos.** No inyecta código ni lee su memoria.
+
+## Cómo funciona
+
+1. Los *hooks* de Claude Code y Codex avisan de cada cambio: trabajando, esperando permiso, terminado.
+2. Un motor decide cuándo saltar. No lo hace si estás escribiendo o si queda algo por leer.
+3. Antes de volver avisa, pausa el juego y absorbe las teclas que estuvieras pulsando, para que ninguna apruebe un permiso por accidente.
+
+Un HUD pequeño muestra el estado de cada agente, y un icono en la bandeja da acceso al resto.
+
+| Atajo | Acción |
+|---|---|
+| `Ctrl+Alt+G` | Ir al juego |
+| `Ctrl+Alt+N` | Ir al siguiente agente listo |
+| `Ctrl+Alt+L` | Marcar como leídos |
+| `Ctrl+Alt+Z` | Posponer el regreso |
+| `Ctrl+Alt+X` | Volver sin pausar |
+| `Ctrl+Alt+P` | Pausar o activar SwapSkreen |
+
+## Estado
+
+| Fase | Contenido | Estado |
+|---|---|---|
+| 0 | [Arquitectura](docs/fase-0-arquitectura.md) | Aprobada |
+| 1 | Cambio de ventana fiable ([resultados](docs/fase-1-resultados.md)) | Terminada |
+| 2 | Motor adaptativo y hooks ([resultados](docs/fase-2-resultados.md)) | Terminada |
+| 3 | HUD, bandeja, lanzador y ajustes ([resultados](docs/fase-3-resultados.md)) | Terminada |
+| 4 | Apps de escritorio sin hooks, pruebas de estrés y empaquetado | En curso |
+
+Todavía no hay versiones compiladas para descargar.
+
+## Compilar
+
+Necesitas Windows 11 con WebView2 (viene incluido), y:
+
+- [Rust](https://rustup.rs) estable, probado con 1.101
+- Visual Studio Build Tools, con C++ y el SDK de Windows
+- [Node.js](https://nodejs.org), probado con 26
+- PowerShell 7
+
+```powershell
+.\tools\build.ps1
+```
+
+Descarga las dependencias la primera vez y deja los programas en `dist`:
+
+| Programa | Uso |
+|---|---|
+| `swapskreenw.exe` | El de uso diario: HUD, bandeja y selector de juegos |
+| `swapskreen.exe` | Lo mismo desde una terminal, con diagnóstico (`status`, `windows`, `monitors`) |
+| `swapskreen-settings.exe` | Panel de ajustes; se abre desde el HUD o la bandeja |
+| `swap-hook.exe` | Lo ejecutan los hooks de los agentes |
+
+## Primeros pasos
+
+1. Abre `dist\swapskreenw.exe`. Te ofrecerá elegir un juego: `.exe`, acceso directo o enlace de Steam o Epic.
+2. En **Ajustes → Agentes y hooks**, instala los de Claude Code y Codex. Verás los cambios antes de aplicarlos y se guarda una copia de tu archivo.
+3. En Codex, escribe `/hooks` y aprueba los de SwapSkreen. Hasta entonces los ignora.
+4. Pon el juego en **ventana sin bordes**.
+
+La configuración está en `%USERPROFILE%\.swapskreen\config.toml`.
+
+**Para quitarlo:** desinstala los hooks desde el mismo sitio, sal desde la bandeja y borra `dist` y `%USERPROFILE%\.swapskreen`.
+
+## Avisos
+
+- **Administrador.** Windows no deja que un programa normal controle ventanas de administrador. El HUD lo avisa. Lo mejor es usar un perfil de terminal sin elevar.
+- **Anti-cheat.** Las teclas que envía SwapSkreen son sintéticas, y un anti-cheat puede ignorarlas o penalizarlas. La opción de congelar el proceso del juego viene desactivada: **no la uses en juegos online ni con anti-cheat**.
+- **Privacidad.** Los hooks solo envían metadatos a `127.0.0.1`: estado, carpeta del proyecto y procesos. Nunca tus prompts, las respuestas ni los argumentos.
+
+## Estructura
+
+```text
+crates/swap-core       motor de decisiones, sin dependencias de Windows
+crates/swap-win32      ventanas, foco, entrada, lanzador y suspensión
+crates/swap-adapters   traducción de los hooks y su instalador
+crates/swap-ipc        servidor y cliente locales
+crates/swap-config     config.toml
+crates/swap-hud        HUD y bandeja (Direct2D)
+apps/swapskreen        aplicación residente
+apps/swap-hook         relé de los hooks
+apps/settings          panel de ajustes (Tauri)
+tools                  compilación, juego falso y pruebas completas
+```
+
+```powershell
+cargo test --workspace
+```
+
+Las pruebas completas de `tools` toman el control del teclado y del ratón mientras duran.
