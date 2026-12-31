@@ -150,7 +150,7 @@ Desde cualquier estado, el fin de sesión o la muerte del proceso elimina al age
 | Situación | Se marca como leído |
 |---|---|
 | Escribes en su panel | Al instante |
-| Su panel está visible (enfocado o no) y la terminal en primer plano | A los 15 s acumulados (`visible_read_ms`). Rueda, clic o movimiento del ratón sobre ese panel reinicia la cuenta, porque sigues leyendo |
+| Su panel está visible (enfocado o no) y la terminal en primer plano | A los 15 s acumulados (`visible_read_ms`). Solo cuentan con el usuario activo: hubo entrada en los últimos 60 s (`user_active_ms`). En `AWAY` o sin actividad, la cuenta se detiene. Rueda, clic o movimiento del ratón sobre ese panel reinicia la cuenta, porque sigues leyendo |
 | Pestaña oculta u otra ventana delante | Nunca por tiempo |
 | Acción "Marcar como leídos" | Al instante, uno o todos |
 
@@ -362,7 +362,7 @@ Respuesta: `202 {"accepted": true}`. Errores: `400` formato, `401` token, `403` 
 2. **Comprobar que el juego sigue en primer plano.** Si no, se cancela: `SendInput` escribe en la ventana activa, sea cual sea.
 3. **Pausa** según el perfil: tecla por *scan code*, mantenida 50 ms, y 120 ms de espera.
 4. **Esclusa de foco** (abajo).
-5. Activar pestaña y panel, dar foco a la ventana y verificar.
+5. Con la esclusa cerrada, seleccionar la pestaña y localizar el panel. Comprobar otra vez que no hay teclas, entregar el foco al panel y verificar.
 
 **Esclusa de foco.** Si machacas teclas en un juego y el foco pasa de golpe a la terminal, un `Enter` o un `1` podría **aprobar un permiso**. Para evitarlo, el foco pasa primero a una ventanita propia que absorbe las pulsaciones. Solo se entrega a la terminal cuando no hay teclas pulsadas y pasan 300 ms de calma. Si sigues pulsando, muestra "Suelta las teclas" y espera. La esclusa obtiene el foco con la misma escalera de §8.3; a cambio, el paso final es más fiable, porque la app ya posee el primer plano. Si no lo obtiene, el retorno se detiene en el aviso del HUD: nunca se salta la esclusa.
 
@@ -463,11 +463,14 @@ La suspensión de proceso exige abrir el proceso del juego con permisos especial
 version = 1
 
 [general]
-target_monitor = '\\?\DISPLAY#EJEMPLO'
+target_monitor = '\\?\DISPLAY#EJEMPLO'   # vacío: el principal
+
+[automation]
 mode = "adaptive"                # adaptive | all | immediate
 grace_ms = 3000
 reevaluate_after_idle_ms = 8000
 visible_read_ms = 15000
+user_active_ms = 60000           # sin entrada durante este tiempo, la lectura no avanza
 return_policy = "first"          # first | all
 hud_in_game = "hidden"           # hidden | secondary
 hud_secondary_monitor = ""

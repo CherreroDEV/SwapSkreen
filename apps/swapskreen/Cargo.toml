@@ -5,5 +5,13 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+serde_json.workspace = true
+swap-adapters.workspace = true
+swap-config.workspace = true
+swap-core.workspace = true
+swap-ipc.workspace = true
 swap-win32.workspace = true
-windows = { workspace = true, features = ["Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+windows = { workspace = true, features = [
+  "Win32_Foundation", "Win32_System_Console", "Win32_System_Diagnostics_Debug", "Win32_System_LibraryLoader",
+  "Win32_System_SystemInformation", "Win32_UI_Accessibility", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging",
+] }

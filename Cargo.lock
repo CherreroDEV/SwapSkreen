@@ -251,6 +251,9 @@ name = "swap-bench"
 version = "0.1.0"
 dependencies = [
  "fake-game",
+ "serde_json",
+ "swap-config",
+ "swap-ipc",
  "swap-win32",
  "windows",
 ]
@@ -304,6 +307,11 @@ dependencies = [
 name = "swapskreen"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
+ "swap-adapters",
+ "swap-config",
+ "swap-core",
+ "swap-ipc",
  "swap-win32",
  "windows",
 ]

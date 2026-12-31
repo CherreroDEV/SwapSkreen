@@ -1,0 +1,58 @@
+# Fase 2: resultados
+
+Fecha: 2026-12-31 · Claude Code 2.1.358 · Codex CLI 0.180.0 · Windows Terminal 1.25
+
+**Pendiente:** la prueba con Claude Code y Codex reales. Todo lo de abajo usa agentes falsos que invocan el relé real.
+
+## Motor con reloj falso
+
+59 escenarios en `crates/swap-core/tests/scenarios.rs`: gracia adaptativa, cancelación al escribir en el segundo agente, `Esc`, permisos, modos Todos e Inmediato, cola, lectura en paneles divididos, bloqueo de sesión y cambios manuales.
+
+Se comprobó que detectan errores rompiendo el motor a propósito en 10 puntos. La primera ronda dejó pasar 4 de 8 roturas, entre ellas la del `BUSY` provisional; se añadieron los escenarios que faltaban.
+
+## Prueba completa (`phase2.exe`, 23 comprobaciones)
+
+Windows Terminal real con dos paneles en una pestaña y un tercer agente en otra: 23 de 23 en dos ejecuciones consecutivas.
+
+- Salto tras la gracia, y regreso al panel y a la pestaña exactos.
+- Escribir en B cancela el salto de A; ocurre cuando B también queda ocupado.
+- Tras responder a un permiso, 6 s sin saltar; salta al confirmarlo `PostToolUse`.
+- Un agente sin leer en una pestaña oculta bloquea hasta marcarlo como leído.
+- `Esc` durante la cuenta atrás la cancela.
+- Ninguna tecla de pausa llegó a una terminal.
+
+La prueba de la Fase 1 sigue pasando (15 de 15 ciclos, 0 parpadeos, 0 fugas).
+
+## Coste
+
+| | Medido |
+|---|---|
+| Relé, SwapSkreen en marcha | 13 ms de mediana, 18 de máximo |
+| Relé, SwapSkreen cerrado | 7 ms |
+| Relé, SwapSkreen terminado a la fuerza | 138 ms, hasta que se vuelva a abrir |
+| App en reposo | 3 MB privados, 17 MB de conjunto de trabajo, 0 ms de CPU en 15 s |
+| App durante la prueba | 3,8 MB privados, 21 MB de conjunto de trabajo, 1,7 % de un núcleo |
+
+## Errores encontrados y corregidos por las pruebas
+
+1. Una terminal recién abierta se ignoraba, porque Windows avisa del foco antes de que tenga título.
+2. Enfocar el panel por UI Automation trae la ventana al frente y se saltaba la última comprobación de la esclusa. Ahora elegir panel y entregar el foco son dos pasos.
+3. El hook podía adelantar al `Enter` que lo provocó y ese `Enter` cancelaba la cuenta atrás.
+4. Crear UI Automation desde dos hilos a la vez fallaba a veces al arrancar.
+
+## Límites conocidos
+
+- Con varias ventanas de Terminal abiertas, un agente aparece "sin localizar" hasta su primer prompt.
+- `codex exec` lanzado a mano en una terminal cuenta como un agente más. `claude -p` debería ignorarse por su variable de entorno; se probó simulándola.
+- En Codex no hay duración de herramienta: si rechazas una y sigue con otra, puede quedar en "sin confirmar" hasta el fin del turno.
+- La pausa por suspensión del equipo no se ha probado.
+- `config.toml` se lee al arrancar; los cambios exigen reiniciar.
+
+## Uso
+
+```powershell
+swapskreen run --game "parte del título o juego.exe"
+swapskreen status
+```
+
+`run --dev` de la Fase 1 ya no existe: la ventana la indican los hooks. Para repetir la prueba: `.\target\release\phase2.exe` (toma el foco alrededor de un minuto).

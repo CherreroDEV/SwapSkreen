@@ -1,0 +1,145 @@
+//! Hilos auxiliares: observación por UIA y cambios de ventana.
+use std::sync::mpsc::{self, Sender};
+use std::time::{Duration, Instant};
+use swap_win32::airlock::Airlock;
+use swap_win32::monitor::Monitor;
+use swap_win32::surface::{self, Reached, Uia, View};
+use swap_win32::switcher::{self, Pair, PauseStrategy, SwitchError};
+use swap_win32::user_input::Key;
+use swap_win32::window::{self, WindowRef};
+
+/// Petición al observador, siempre sobre la ventana en primer plano.
+pub enum Look {
+    /// Cambió la ventana activa.
+    Front { hwnd: isize },
+    Key { hwnd: isize, key: Key, at: u64 },
+    /// El puntero se movió o hizo clic o rueda; `under` es la ventana que tiene debajo.
+    Pointer { hwnd: isize, x: i32, y: i32, under: isize },
+}
+
+pub struct Seen {
+    pub view: View,
+    pub key: Option<(Key, u64)>,
+    pub pointer: Option<(i32, i32, isize)>,
+}
+
+/// Una vista tan reciente vale para teclas normales; Enter y respuestas exigen una nueva.
+const FRESH: Duration = Duration::from_millis(300);
+
+pub fn observer(out: impl Fn(Seen) + Send + 'static) -> Sender<Look> {
+    let (tx, rx) = mpsc::channel::<Look>();
+    std::thread::spawn(move || {
+        let uia = match Uia::new() {
+            Ok(u) => u,
+            Err(e) => return eprintln!("UI Automation no está disponible: {e}"),
+        };
+        let mut last: Option<(Instant, View)> = None;
+        for look in rx {
+            let (hwnd, key, pointer, reuse) = match look {
+                Look::Front { hwnd } => (hwnd, None, None, false),
+                Look::Key { hwnd, key, at } => (hwnd, Some((key, at)), None, key == Key::Other),
+                Look::Pointer { hwnd, x, y, under } => (hwnd, None, Some((x, y, under)), false),
+            };
+            let cached = last
+                .as_ref()
+                .filter(|(t, v)| reuse && v.hwnd == hwnd && t.elapsed() < FRESH)
+                .map(|(_, v)| v.clone());
+            let view = cached.unwrap_or_else(|| {
+                let v = uia.view(hwnd);
+                last = Some((Instant::now(), v.clone()));
+                v
+            });
+            out(Seen { view, key, pointer });
+        }
+    });
+    tx
+}
+
+pub enum Job {
+    ToGame { game: WindowRef },
+    ToDev { surface: String, game: Option<WindowRef>, pause: PauseStrategy },
+}
+
+pub struct Switched {
+    pub result: Result<String, String>,
+    /// Vista de la terminal al terminar un regreso.
+    pub view: Option<View>,
+}
+
+/// `ready` recibe el HWND de la esclusa, para no confundirla con una ventana ajena.
+pub fn switcher(monitor: Monitor, ready: Sender<isize>, out: impl Fn(Switched) + Send + 'static) -> Sender<Job> {
+    let (tx, rx) = mpsc::channel::<Job>();
+    std::thread::spawn(move || {
+        let (uia, airlock) = match (Uia::new(), Airlock::new()) {
+            (Ok(u), Ok(a)) => (u, a),
+            (Err(e), _) => return eprintln!("UI Automation no está disponible: {e}"),
+            (_, Err(e)) => return eprintln!("no se pudo crear la esclusa: {e}"),
+        };
+        let _ = ready.send(airlock.hwnd());
+        for job in rx {
+            let (result, view) = match job {
+                Job::ToGame { game } => (to_game(game, &monitor), None),
+                Job::ToDev { surface, game, pause } => to_dev(&surface, game, &pause, &monitor, &uia, &airlock),
+            };
+            out(Switched { result: result.map_err(|e| e.to_string()), view });
+        }
+    });
+    tx
+}
+
+fn live(w: WindowRef) -> Option<window::WindowInfo> {
+    window::describe(w.hwnd).filter(|i| i.window == w)
+}
+
+fn to_game(game: WindowRef, monitor: &Monitor) -> Result<String, SwitchError> {
+    let info = live(game).ok_or(SwitchError::GameGone)?;
+    switcher::focus_single(&info, monitor).map(|_| "al juego".into())
+}
+
+fn to_dev(
+    target: &str,
+    game: Option<WindowRef>,
+    pause: &PauseStrategy,
+    monitor: &Monitor,
+    uia: &Uia,
+    airlock: &Airlock,
+) -> (Result<String, SwitchError>, Option<View>) {
+    let Some(dev) = surface::hwnd_of(target).and_then(window::describe) else {
+        return (Err(SwitchError::DevGone), None);
+    };
+    let mut reached = Reached::Window;
+    let result = match game {
+        Some(game) => live(game)
+            .ok_or(SwitchError::GameGone)
+            .and_then(|g| Pair::new(&dev, &g, monitor.clone()))
+            .and_then(|p| {
+                p.to_dev_with(pause, airlock, || uia.select(target), |t| {
+                    reached = t.reached;
+                    t.focus();
+                })
+            })
+            .map(|r| r.calm.absorbed),
+        None => {
+            let t = uia.select(target);
+            reached = t.reached;
+            switcher::focus_single(&dev, monitor).map(|_| {
+                t.focus();
+                0
+            })
+        }
+    };
+    let text = result.map(|absorbed| {
+        let place = match reached {
+            Reached::Pane => "a su panel",
+            Reached::Tab => "a su pestaña (panel no encontrado)",
+            Reached::Window => "a su ventana",
+        };
+        let keys = if absorbed > 0 { format!("; {absorbed} teclas absorbidas") } else { String::new() };
+        format!("{place}{keys}")
+    });
+    let view = text.is_ok().then(|| {
+        std::thread::sleep(Duration::from_millis(30));
+        uia.view(dev.window.hwnd)
+    });
+    (text, view)
+}

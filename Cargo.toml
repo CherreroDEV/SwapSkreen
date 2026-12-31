@@ -20,5 +20,4 @@ swap-adapters = { path = "crates/swap-adapters" }
 [profile.release]
 lto = "thin"
 codegen-units = 1
-panic = "abort"
 strip = true

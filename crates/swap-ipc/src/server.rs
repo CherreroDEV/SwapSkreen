@@ -11,6 +11,7 @@ use swap_core::Command;
 use tiny_http::{Header, Method, Request, Response};
 
 #[derive(Debug, PartialEq, Eq)]
+#[allow(clippy::large_enum_variant)] // Vive lo que tarda en procesarse.
 pub enum Incoming {
     Event(WireEvent),
     Command(Command),

@@ -54,6 +54,11 @@ pub fn class(hwnd: isize) -> String {
     String::from_utf16_lossy(&buf[..n.max(0) as usize])
 }
 
+/// Ejecutable dueño de la ventana, aunque aún no sea visible.
+pub fn exe(hwnd: isize) -> Option<String> {
+    process::exe_name(pid_of(hwnd)?)
+}
+
 pub fn rect(hwnd: isize) -> Option<Rect> {
     let mut r = RECT::default();
     unsafe { GetWindowRect(HWND(hwnd as _), &mut r).ok()? };

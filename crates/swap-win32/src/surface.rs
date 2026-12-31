@@ -3,6 +3,7 @@
 //! Formato: `w<hwnd>` o `w<hwnd>/<pestaña>/<panel>`, con los identificadores de UIA.
 use crate::monitor::Rect;
 use crate::{input, window};
+use std::sync::Mutex;
 use std::time::Duration;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::*;
@@ -66,6 +67,23 @@ pub enum Reached {
     Window,
 }
 
+/// Superficie lista para recibir el foco.
+pub struct Target {
+    pub reached: Reached,
+    pane: Option<IUIAutomationElement>,
+}
+
+impl Target {
+    /// Enfoca el panel. **Trae su ventana al frente** si este proceso tiene permiso para ello.
+    pub fn focus(&self) {
+        if let Some(p) = &self.pane {
+            unsafe {
+                let _ = p.SetFocus();
+            }
+        }
+    }
+}
+
 /// Usar siempre desde el hilo que lo creó.
 pub struct Uia {
     api: IUIAutomation,
@@ -75,6 +93,9 @@ pub struct Uia {
 
 impl Uia {
     pub fn new() -> Result<Uia> {
+        // Crearlo desde dos hilos a la vez falla de forma intermitente (E_FAIL).
+        static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+        let _guard = ONE_AT_A_TIME.lock();
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             let api: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
@@ -121,14 +142,15 @@ impl Uia {
         }
     }
 
-    /// Selecciona pestaña y panel. No trae la ventana al frente.
-    pub fn activate(&self, surface: &str) -> Reached {
+    /// Selecciona la pestaña y localiza el panel, sin dar el foco a nadie.
+    pub fn select(&self, surface: &str) -> Target {
         let parts: Vec<&str> = surface.split('/').collect();
-        let (Some(hwnd), [_, tab, pane]) = (hwnd_of(surface), &parts[..]) else { return Reached::Window };
-        self.try_activate(hwnd, tab, pane).unwrap_or(Reached::Window)
+        let nowhere = Target { reached: Reached::Window, pane: None };
+        let (Some(hwnd), [_, tab, pane]) = (hwnd_of(surface), &parts[..]) else { return nowhere };
+        self.try_select(hwnd, tab, pane).unwrap_or(nowhere)
     }
 
-    fn try_activate(&self, hwnd: isize, tab: &str, pane: &str) -> Result<Reached> {
+    fn try_select(&self, hwnd: isize, tab: &str, pane: &str) -> Result<Target> {
         unsafe {
             let root = self.api.ElementFromHandle(HWND(hwnd as _))?;
             if *tab != *"-" {
@@ -136,7 +158,9 @@ impl Uia {
                     .into_iter()
                     .find(|t| runtime_id(t).is_ok_and(|id| id == tab));
                 // Se cerró o se movió: mejor no elegir ninguna que elegir mal.
-                let Some(found) = found else { return Ok(Reached::Window) };
+                let Some(found) = found else {
+                    return Ok(Target { reached: Reached::Window, pane: None });
+                };
                 let s = selection(&found)?;
                 if !s.CurrentIsSelected()?.as_bool() {
                     s.Select()?;
@@ -154,9 +178,7 @@ impl Uia {
                     target = Some(p);
                 }
             }
-            let Some(target) = target else { return Ok(Reached::Tab) };
-            target.SetFocus()?;
-            Ok(Reached::Pane)
+            Ok(Target { reached: if target.is_some() { Reached::Pane } else { Reached::Tab }, pane: target })
         }
     }
 }

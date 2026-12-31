@@ -40,11 +40,14 @@ fn relay() -> Option<()> {
         Source::Codex => ("codex.exe", "claude.exe"),
     };
     let is = |name: &str, exe: &str| name.eq_ignore_ascii_case(exe);
+    // Lo que haya por encima de la terminal solo indica quién la abrió.
+    let hosts = ["WindowsTerminal.exe", "Code.exe", "Cursor.exe", "explorer.exe"];
+    let inside: Vec<_> = ancestors.iter().take_while(|(_, n)| !hosts.iter().any(|h| is(n, h))).collect();
     // Un agente lanzado por otro es una herramienta de ese otro.
-    if ancestors.iter().any(|(_, n)| is(n, other)) {
+    if inside.iter().any(|(_, n)| is(n, other)) {
         return None;
     }
-    let agent_pid = ancestors.iter().find(|(_, n)| is(n, own)).or(ancestors.first())?.0;
+    let agent_pid = inside.iter().find(|(_, n)| is(n, own)).or(inside.first())?.0;
     let event = WireEvent {
         v: 1,
         event_id: random_hex(16),

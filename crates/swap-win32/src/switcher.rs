@@ -109,15 +109,17 @@ impl Pair {
     }
 
     pub fn to_dev(&self, pause: &PauseStrategy, airlock: &Airlock) -> Result<ReturnReport, SwitchError> {
-        self.to_dev_with(pause, airlock, || {})
+        self.to_dev_with(pause, airlock, || {}, |_| {})
     }
 
-    /// `prepare` se ejecuta con la esclusa cerrada: sirve para elegir pestaña y panel sin que se vea.
-    pub fn to_dev_with(
+    /// `prepare` se ejecuta con la esclusa cerrada y no debe mover el foco: elige pestaña y panel.
+    /// `hand_over` entrega el foco a lo elegido, ya sin teclas pulsadas.
+    pub fn to_dev_with<T>(
         &self,
         pause: &PauseStrategy,
         airlock: &Airlock,
-        prepare: impl FnOnce(),
+        prepare: impl FnOnce() -> T,
+        hand_over: impl FnOnce(T),
     ) -> Result<ReturnReport, SwitchError> {
         self.validate()?;
         let in_game = || window::foreground() == self.game.hwnd;
@@ -143,12 +145,13 @@ impl Pair {
             .wait_calm(CALM)
             .map_err(|_| SwitchError::UserMoved)
             .and_then(|mut calm| {
-                prepare();
+                let chosen = prepare();
                 // Pudo pulsarse algo mientras se elegía el panel.
                 let after = airlock.wait_calm(RECHECK).map_err(|_| SwitchError::UserMoved)?;
                 calm.absorbed = after.absorbed;
                 calm.waited += after.waited;
-                // Delante está nuestra propia ventana, no el juego.
+                hand_over(chosen);
+                // Delante está nuestra propia ventana o ya la terminal, no el juego.
                 let to_dev = focus::bring_to_front(self.dev.hwnd, false).map_err(SwitchError::Focus)?;
                 Ok(ReturnReport { to_airlock, to_dev, calm })
             });
