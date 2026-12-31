@@ -1,6 +1,6 @@
 # SwapSkreen: Fase 0, arquitectura y diseño técnico
 
-Fecha: 2026-12-31 · Estado: **aprobado** con 4 ajustes (§6.1, §5.1 y §5.3, §8.4, §12)
+Fecha: 2026-12-31 · Estado: **aprobado** con 4 ajustes (§6.1, §5.1 y §5.3, §8.4, §12); ampliado en la Fase 3 (§7, §8.4, §10, §11)
 
 Leyenda de evidencia usada en todo el documento:
 
@@ -375,7 +375,8 @@ Respuesta: `202 {"accepted": true}`. Errores: `400` formato, `401` token, `403` 
 |---|---|
 | `GET /v1/state?since=<rev>` | Estado completo. Espera hasta 25 s si no hay cambios |
 | `POST /v1/commands` | `force_game`, `return_to_agent`, `next_ready`, `postpone`, `mark_read`, `cancel_grace`, `set_mode`, `set_enabled` |
-| `GET` / `PUT /v1/config` | Leer y guardar, con número de revisión |
+| `GET` / `PUT /v1/config` | Leer y guardar con revisión (hash del archivo). Se aplica al momento. `409` si cambió entretanto; `422 {field, error}` si un valor no vale. Hasta 64 KB |
+| `POST /v1/launcher` | Muestra el selector de juegos, o abre el `path` de un perfil ya guardado |
 | `GET /v1/health` | Diagnóstico |
 
 ## 8. Controlador Win32
@@ -424,11 +425,13 @@ La escalera se recorre una sola vez por transición, sin bucles. No se modifica 
 - Proceso *Per-Monitor DPI v2*; se admiten coordenadas negativas.
 - Si se desconecta el objetivo, la automatización se suspende. No elige otro por su cuenta.
 - **Pantalla completa exclusiva:** se deduce con `SHQueryUserNotificationState`, el tamaño y si el juego se minimiza al perder el foco. Es una heurística; la interfaz dirá "parece" y recomendará *borderless*. Una pantalla exclusiva puede hacer parpadear también el otro monitor, y eso la app no lo puede evitar.
-- **HUD durante el juego**, configurable con `hud_in_game`:
+- **El HUD vive donde lo dejes.** Se arrastra y se pega a los bordes de cualquier monitor; se guardan su identificador (`hud.monitor`) y la posición. Si ese monitor se desconecta, pasa al objetivo sin olvidar el elegido. Fuera del objetivo se queda visible y pulsable durante el juego.
+- **Aviso previo:** siempre en el monitor objetivo.
+- **HUD durante el juego**, si está en el monitor objetivo, configurable con `hud.in_game`:
   - `hidden` (por defecto): se oculta. Una ventana superpuesta puede impedir la ruta de presentación más rápida (MPO / *independent flip*). Reaparece en el aviso previo.
   - `secondary`: se muestra **pasivo** en una esquina del monitor secundario elegido. Al volver a desarrollo regresa al monitor objetivo.
 
-**HUD pasivo en el monitor secundario.** Es la única ventana que SwapSkreen coloca fuera del objetivo, y es suya; el aislamiento de las demás ventanas no cambia.
+**HUD pasivo en el monitor secundario.** El HUD es la única ventana que SwapSkreen coloca fuera del objetivo, y es suya; el aislamiento de las demás ventanas no cambia.
 
 - No acepta foco y los clics lo atraviesan (`WS_EX_NOACTIVATE | WS_EX_TRANSPARENT`): no puede sacarte del juego.
 - Se redibuja solo al cambiar un estado, y una vez por segundo si hay un cronómetro visible.
@@ -488,7 +491,9 @@ Tus perfiles elevados afectan a: enviar teclas, recibir Raw Input, leer UIA y da
 
 No hay inyección, lectura de memoria ni modificación de ejecutables. Aun así, **`SendInput` marca sus teclas como sintéticas y un anti-cheat puede ignorarlas o penalizarlas**; no se puede prometer lo contrario. En juegos online competitivos se recomienda "pausa nativa" o "sin pausa".
 
-La suspensión de proceso exige abrir el proceso del juego con permisos especiales. Queda desactivada, con confirmación por perfil. Si se activa, el juego se reanuda siempre al salir de SwapSkreen, y un pequeño vigilante lo reanuda si la app falla.
+La suspensión de proceso exige abrir el proceso del juego con permisos especiales. Queda desactivada, con confirmación por perfil. Si se activa, el juego se reanuda al volver a él (también a mano), al salir de SwapSkreen y si la app falla.
+
+**Vigilante.** Es otro proceso, creado antes de congelar, que espera en una tubería. Windows la cierra sea cual sea el final de SwapSkreen, y entonces reanuda el juego. Una marca en disco sirve de segunda red si también muere él: el juego se reanuda en el siguiente arranque.
 
 ## 11. Configuración de ejemplo
 
@@ -505,10 +510,17 @@ reevaluate_after_idle_ms = 8000
 visible_read_ms = 15000
 user_active_ms = 60000           # sin entrada durante este tiempo, la lectura no avanza
 return_policy = "first"          # first | all
-hud_in_game = "hidden"           # hidden | secondary
-hud_secondary_monitor = ""
-hud_secondary_corner = "top-right"
 approval_always_interrupts = true
+
+[hud]
+monitor = ""                     # donde lo dejes; vacío: el objetivo
+in_game = "hidden"               # hidden | secondary; solo si está en el objetivo
+secondary_monitor = ""
+secondary_corner = "top-right"
+opacity = 95
+collapsed = false
+x = 1.0                          # 0 izquierda, 1 derecha
+y = 1.0
 
 [hotkeys]
 force_game = "Ctrl+Alt+G"
@@ -516,6 +528,7 @@ toggle_automation = "Ctrl+Alt+P"
 next_ready = "Ctrl+Alt+N"
 mark_read = "Ctrl+Alt+L"
 postpone_return = "Ctrl+Alt+Z"
+return_no_pause = "Ctrl+Alt+X"
 
 [[desktop_agents]]
 id = "chatgpt-chat"
@@ -532,8 +545,15 @@ title_pattern = ""
 pause = "key"                    # key | native | none | suspend
 pause_key = "Esc"
 pause_delay_ms = 120
-prewarn_ms = 1500
-resume_on_enter = false
+prewarn_ms = 1500                # opcional; sin él, el general
+suspend_confirmed = false        # imprescindible para pause = "suspend"
+resume_on_enter = false          # quitar la pausa al volver, si la puso SwapSkreen
+resume_always = false
+resume_key = ""                  # vacía: la misma de pausa
+resume_delay_ms = 120
+ignore_exes = []                 # actualizadores y lanzadores
+min_window_width = 640
+launch_path = 'C:\ruta\juego.lnk'
 ```
 
 Se guarda de forma atómica. Si el archivo está dañado, se conserva una copia y se arranca con valores por defecto y la automatización pausada.

@@ -1,36 +1,67 @@
-# Fase 3: resultados parciales
+# Fase 3: resultados
 
-Fecha: 2026-12-31 · Estado: **en curso**. Hechos el HUD, la bandeja, el lanzador, la reanudación con `Esc` y `swapskreenw.exe`.
+Fecha: 2026-12-31 · Rama `fase-3-hud-ajustes`
 
-**Pendiente:** pausa por suspensión, `GET/PUT /v1/config` y cambios en caliente, panel Tauri, reposo de 10 minutos, tiempos de fotograma con y sin HUD, y prueba con un juego real.
+HUD nativo, bandeja, lanzador, ajustes en caliente, pausa por suspensión y panel Tauri.
 
-## Pruebas
+## Criterios de cierre
+
+| Criterio | Objetivo | Medido en 601 s, 60 muestras |
+|---|---|---|
+| RAM, conjunto de trabajo | < 50 MB | 24,9 MB de máximo |
+| RAM privada | | 7,1 MB de máximo, 6,8 al final |
+| CPU | < 0,5 % | 16 ms en total: 0,003 % de un núcleo |
+| Procesos del panel tras cerrarlo | 0 | 0 |
+
+Un solo proceso reúne núcleo, HUD visible y bandeja. Medido en reposo, sin agentes ni juego, después de abrir y cerrar el panel.
+
+## Pruebas con la versión final
 
 | Prueba | Resultado |
 |---|---|
-| Automáticas (`cargo test --workspace`) | 139 de 139 |
-| `phase3.exe now`, HUD oculto | 19 de 19 |
-| `phase3.exe secondary now`, HUD en el Monitor 2 | 20 de 20 |
-| `phase2.exe` | 23 de 23, dos veces seguidas con la versión final |
-| Banco de la Fase 1, 15 ciclos | 15 de 15; 0 teclas en la terminal, 0 parpadeos |
-| Reposo de 45 s, HUD visible | 25,5 MB de conjunto de trabajo, 7 MB privados, 0 ms de CPU |
+| Automáticas (`cargo test --workspace`) | 149 |
+| `phase3live`: HUD entre monitores, ajustes en caliente, juego congelado | 25 de 25, dos veces |
+| `phase3` con HUD oculto / aparcado | 19 de 19 / 20 de 20 |
+| `tools/panel-test/panel.mjs`: panel real | 25 de 25 |
+| `phase2` | 23 de 23 |
+| Banco de la Fase 1 | 15 de 15; 0 teclas en la terminal, 0 parpadeos |
 
-`phase3` usa juego y terminal falsos. Comprueba el selector, un `.lnk` real, el clic en el HUD sin perder el foco, el aviso en el Monitor 1, y que `Esc` se envía solo cuando SwapSkreen había pausado.
+Usan juego y terminal falsos, y configuración aislada. Se arrastra el HUD con el ratón hasta el Monitor 2 (X = −1920), se comprueba que se pega al borde y que sigue allí tras reiniciar.
 
-Sin comprobar en real: abrir un juego de Steam o Epic, menú de la bandeja, diálogo "Elegir juego", arrastrar el HUD y reiniciar como administrador.
+**Prueba del usuario:** `swapskreenw.exe` probado a mano; Liftoff se abrió desde su acceso directo y se enlazó en 2 s.
+
+## Errores encontrados por estas pruebas
+
+1. Un juego descongelado no contaba como reanudado: si se volvía en menos de 3 s, ya no se congelaba.
+2. Al activar a mano un juego congelado, Windows no declara ninguna ventana activa y el juego seguía parado. Ahora se detecta.
+3. El selector podía abrirse sin teclado si la última pulsación fue de otro programa.
+4. El panel seguía mostrando un valor rechazado.
 
 ## Fallo intermitente sin causa confirmada
 
-En la primera ejecución de `phase2.exe` con el HUD, SwapSkreen siguió creyendo que el juego estaba delante y no hizo ningún cambio (15 fallos). No se ha podido reproducir: 24 secuencias de juego, aplicación y terminal, 65 arranques y otra ejecución completa pasaron bien.
-
-El registro solo deja dos explicaciones: se perdió el aviso de Windows o se colgó el hilo que consulta UI Automation. Ahora se recupera de ambas y lo anota:
+Una ejecución de `phase2` dejó a SwapSkreen creyendo que el juego seguía delante. No se ha reproducido desde entonces. Se recupera solo de las dos causas posibles y lo anota en `logs\swapskreen.log`:
 
 - `El observador de terminales no responde; lo reinicio.`
 - `Cambio de ventana sin aviso de Windows; actualizo.`
 
-Se comprobó provocando cada fallo (`SWAPSKREEN_FAULT=observador|avisos`, solo en compilaciones de depuración). **Si alguna de esas líneas aparece en `logs\swapskreen.log`, dirá cuál fue la causa.**
+## Sin comprobar
 
-## Notas
+- Congelar un juego real, y juegos de Steam o Epic desde el lanzador. Un anti-cheat puede sancionar la suspensión: no debe probarse con GTA V ni con juegos online.
+- Tiempos de fotograma de un juego real con y sin HUD en el otro monitor.
+- Plutonium: la elección de ventana está probada con ventanas simuladas.
+- Reiniciar como administrador.
+- Monitores con escalas distintas.
 
-- `config.toml` gana campos. Tras guardarse con esta versión, la de la Fase 2 ya no puede leerlo.
-- Un juego sin carpeta propia (por ejemplo, un `.exe` suelto en el Escritorio) se reconoce por suposición, y el HUD lo avisa.
+## Límites
+
+- El vigilante no protege si se cierran a la vez él y SwapSkreen; el juego se reanuda al volver a abrir SwapSkreen.
+- Guardar desde el panel elimina los comentarios de `config.toml`; queda `config.toml.bak`.
+- La detección de anti-cheat busca nombres conocidos junto al juego. No encontrar ninguno no garantiza nada.
+- El panel usa WebView2, unos 355 MB repartidos en 7 procesos mientras está abierto y ninguno al cerrarlo.
+
+## Uso
+
+```powershell
+.\tools\build.ps1      # compila todo en dist\
+.\dist\swapskreenw.exe
+```
