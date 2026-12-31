@@ -381,7 +381,7 @@ Windows solo permite el cambio en ciertos casos, por ejemplo si el proceso recib
 3. `AttachThreadInput` breve con el hilo en primer plano. **Nunca con juegos** ni con ventanas que no responden, porque puede arrastrar su bloqueo.
 4. Rendirse: el HUD y un sonido avisan, y un clic completa el cambio.
 
-La escalera se recorre una sola vez por transición, sin bucles. No se modifica `ForegroundLockTimeout`, que es un ajuste global de tu Windows. **[A validar]** en la Fase 1 con 200 cambios seguidos; objetivo ≥ 99 %.
+La escalera se recorre una sola vez por transición, sin bucles. No se modifica `ForegroundLockTimeout`, que es un ajuste global de tu Windows. **[Comprobado]** en la Fase 1: 200 de 200 ciclos ([resultados](fase-1-resultados.md)).
 
 ### 8.4 Aislamiento de monitor
 
@@ -418,10 +418,10 @@ El problema: una sola ventana y a menudo un solo proceso para todas las pestaña
 **Vincular sesión y pestaña:**
 
 1. **Correlación con `Enter` (principal).** Al pulsar `Enter`, tú estás en esa pestaña. Se anotan ventana, pestaña seleccionada y panel enfocado. Cuando llega `UserPromptSubmit`, se asocia al `Enter` más reciente (menos de 2 s) de una terminal compatible con su árbol de procesos. Se refuerza con cada prompt.
-2. **Marca temporal en el título.** Si hay ambigüedad, Claude Code puede escribir un título único mediante `terminalSequence`, admitido en Windows [Comprobado]. UIA busca la pestaña que lo muestra. Para Codex se probará `AttachConsole` + `SetConsoleTitle` **[A validar]**.
+2. **Marca temporal en el título.** Si hay ambigüedad, Claude Code puede escribir un título único mediante `terminalSequence`, admitido en Windows [Comprobado]. UIA busca la pestaña que lo muestra. Para Codex sirve `AttachConsole` + `SetConsoleTitle` [Comprobado con un programa de prueba]. El título de la pestaña sigue al panel activo; el nombre del `TermControl` es el del perfil y no sirve para distinguir paneles.
 3. **Manual:** "vincular esta pestaña" desde el HUD.
 
-**Volver:** `SelectionItemPattern.Select()` en la pestaña y `SetFocus()` en el panel **[A validar]**. Los elementos de UIA mantuvieron su identificador entre dos lecturas seguidas [Comprobado], pero falta probar al mover, cerrar o separar pestañas. Si caduca, se desvincula y se reaprende.
+**Volver:** `SelectionItemPattern.Select()` en la pestaña y `SetFocus()` en el panel [Comprobado: 40 de 40, 54 ms de mediana; [detalle](prueba-pestanas-wt.md)]. Los identificadores de UIA se mantienen al cambiar de pestaña y al cerrar otra; falta probar al reordenarlas o separarlas. Si caduca, se desvincula y se reaprende.
 
 **Degradación:** panel → pestaña → ventana, con aviso en el HUD. Nunca se selecciona una pestaña dudosa: ante la duda, solo la ventana.
 

@@ -25,17 +25,17 @@
 
 ## Tareas
 
-- [ ] **1. Monitores, procesos y ventanas** (`monitor.rs`, `process.rs`, `window.rs`)
+- [x] **1. Monitores, procesos y ventanas** (`monitor.rs`, `process.rs`, `window.rs`)
   - `monitor::enumerate() -> Result<Vec<Monitor>>`, `monitor::of_window(hwnd) -> isize`
   - `WindowRef { hwnd, pid, started_at }`, `WindowRef::is_valid()`, `window::list()`
   - Pruebas: rectángulos con X negativa; referencia inválida tras cerrar el proceso.
-- [ ] **2. Entrada** (`input.rs`)
+- [x] **2. Entrada** (`input.rs`)
   - `KeyCombo::parse(&str)`, `send_combo(&KeyCombo, hold)`, `any_key_down()`, `wait_modifiers_up(max)`
   - Pruebas: `Esc`, `P`, `Space`, `F9`, `Ctrl+Shift+P`; rechazo de texto inválido.
-- [ ] **3. Foco y esclusa** (`focus.rs`, `airlock.rs`)
+- [x] **3. Foco y esclusa** (`focus.rs`, `airlock.rs`)
   - `bring_to_front(hwnd, allow_attach) -> Result<Rung, FocusError>`, `Airlock::new()`, `enter(monitor)`, `wait_calm(calm)`
-- [ ] **4. Conmutador** (`switcher.rs`)
+- [x] **4. Conmutador** (`switcher.rs`)
   - `Pair::new(dev, game, monitor)`, `to_game()`, `to_dev(&PauseStrategy, &Airlock)`
   - Pruebas: rechaza ventanas de monitores distintos, elevadas o iguales.
-- [ ] **5. Ejecutable** (`apps/swapskreen`): `monitors`, `windows`, `run --dev --game`
-- [ ] **6. Banco de pruebas** (`fake-game`, `fake-term`, `swap-bench`): 200 ciclos según §12
+- [x] **5. Ejecutable** (`apps/swapskreen`): `monitors`, `windows`, `run --dev --game`
+- [x] **6. Banco de pruebas** (`fake-game`, `fake-term`, `swap-bench`): 200 ciclos según §12

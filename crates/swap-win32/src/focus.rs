@@ -32,6 +32,8 @@ impl fmt::Display for FocusError {
 }
 
 const SETTLE: Duration = Duration::from_millis(80);
+/// Margen cuando Windows ya ha respondido que no; suele ser definitivo.
+const REFUSED: Duration = Duration::from_millis(10);
 
 /// Trae la ventana al frente y lo verifica. Recorre la escalera una sola vez.
 ///
@@ -54,8 +56,8 @@ pub fn bring_to_front(hwnd: isize, allow_attach: bool) -> Result<Rung, FocusErro
             return Ok(Rung::AlreadyFront);
         }
         let request = || {
-            let _ = SetForegroundWindow(target);
-            input::wait_while(SETTLE, || !is_front())
+            let accepted = SetForegroundWindow(target).as_bool();
+            input::wait_while(if accepted { SETTLE } else { REFUSED }, || !is_front())
         };
         if request() {
             return Ok(Rung::Direct);

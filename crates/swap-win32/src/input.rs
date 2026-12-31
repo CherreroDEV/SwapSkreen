@@ -82,7 +82,7 @@ pub fn send_combo(combo: &KeyCombo, hold: Duration) -> bool {
 }
 
 /// Movimiento de ratón nulo: convierte a este proceso en el último en generar entrada.
-pub(crate) fn send_neutral() {
+pub fn send_neutral() {
     send(&[INPUT { r#type: INPUT_MOUSE, ..Default::default() }]);
 }
 
