@@ -39,6 +39,8 @@ const TIMER_SETTLE: usize = 3;
 const TIMER_LAUNCH: usize = 4;
 const LAUNCH_MS: u32 = 500;
 const TIMER_OBSERVER: usize = 5;
+const TIMER_FROZEN: usize = 6;
+const FROZEN_MS: u32 = 200;
 /// UI Automation tiene límites de 500 ms por consulta; pasado esto, el hilo está colgado.
 const OBSERVER_MS: u32 = 2_000;
 const MAX_RESTARTS: u32 = 3;
@@ -132,6 +134,8 @@ pub struct App {
     agents: HashMap<AgentId, AgentInfo>,
     enters: Enters,
     binds: Vec<PendingBind>,
+    /// En la última consulta, Windows esperaba al juego congelado.
+    frozen_waits: bool,
     /// Reinicios seguidos del observador sin respuesta.
     restarts: u32,
     pub game: Option<(WindowRef, Game)>,
@@ -218,6 +222,7 @@ pub fn run(start: Start) -> Result<(), String> {
         agents: HashMap::new(),
         enters: Enters::default(),
         binds: Vec::new(),
+        frozen_waits: false,
         restarts: 0,
         game: None,
         game_blocked: false,
@@ -337,6 +342,7 @@ impl App {
                 }
                 WM_TIMER if msg.wParam.0 == TIMER_POLL => self.poll(),
                 WM_TIMER if msg.wParam.0 == TIMER_LAUNCH => self.poll_launch(),
+                WM_TIMER if msg.wParam.0 == TIMER_FROZEN => self.watch_frozen(),
                 WM_TIMER if msg.wParam.0 == TIMER_OBSERVER => self.observer_stuck(),
                 WM_MONITORS => self.monitors_changed(),
                 _ => {}
@@ -732,6 +738,28 @@ impl App {
         self.refresh_front();
     }
 
+    /// Al activar a mano un juego congelado, Windows espera a que conteste y mientras tanto no hay
+    /// ventana activa ni aviso de cambio. Solo se mira mientras haya un juego congelado.
+    fn watch_frozen(&mut self) {
+        let hwnd = Some(HWND(WINDOW.load(Ordering::Relaxed) as _));
+        let Some(game) = workers::frozen() else {
+            unsafe {
+                let _ = KillTimer(hwnd, TIMER_FROZEN);
+            }
+            return;
+        };
+        let front = window::foreground();
+        let waiting = front == 0 || front == game.hwnd;
+        // Dos veces seguidas: entre dos ventanas normales también hay un instante sin ninguna.
+        if waiting && self.frozen_waits && !self.switching() {
+            log!("Has entrado en el juego congelado; lo reanudo.");
+            workers::thaw();
+            self.ledger.forget();
+            self.dispatch(Event::Tick);
+        }
+        self.frozen_waits = waiting;
+    }
+
     /// Windows puede no avisar de un cambio de ventana. Un agente que da señales es buen momento para mirar.
     fn check_front(&mut self) {
         let front = window::foreground();
@@ -999,6 +1027,10 @@ impl App {
             self.context(Place::Dev, Some(v));
         }
         self.dispatch(Event::SwitchDone { ok });
+        if workers::frozen().is_some() {
+            self.frozen_waits = false;
+            unsafe { SetTimer(Some(HWND(WINDOW.load(Ordering::Relaxed) as _)), TIMER_FROZEN, FROZEN_MS, None) };
+        }
         if let Some(m) = self.next_monitor.take() {
             self.set_monitor(m);
         }

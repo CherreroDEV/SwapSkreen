@@ -80,6 +80,8 @@ fn main() {
         .spawn()
         .unwrap();
     sleep(ms(800));
+    let shown = windows_of(term.id()).into_iter().find(|w| w.2).expect("terminal falsa").0;
+    focus::bring_to_front(shown, true).unwrap();
     let mut app = Command::new(bin.join("swapskreenw.exe"))
         .env("SWAPSKREEN_HOME", &dir)
         .stdin(Stdio::null())

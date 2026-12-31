@@ -443,7 +443,10 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         WM_TIMER if wp.0 == TICK => _ = with(State::redraw),
         WM_PICK => {
             if let Some(picker) = with(State::open_picker).flatten() {
-                unsafe { _ = SetForegroundWindow(picker) };
+                // Se ha pedido abrirlo: merece el teclado aunque la última pulsación fuera de otro programa.
+                if let Err(e) = swap_win32::focus::bring_to_front(picker.0 as isize, false) {
+                    eprintln!("el selector no obtuvo el teclado: {e}");
+                }
             }
         }
         WM_BROWSE => {
