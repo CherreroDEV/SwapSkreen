@@ -45,6 +45,11 @@ pub struct Tracker {
 }
 
 impl Tracker {
+    /// Se ve el chat, y no otra sección.
+    pub fn visible(&self) -> bool {
+        self.visible
+    }
+
     pub fn working(&self) -> bool {
         self.working
     }

@@ -12,6 +12,16 @@ use swap_win32::window::{self, WindowRef};
 
 const TICK: Duration = Duration::from_millis(500);
 
+/// Cada consulta le cuesta unos milisegundos a la aplicación observada: solo las necesarias.
+fn pause_after(tracker: &Tracker) -> Duration {
+    Duration::from_millis(match () {
+        _ if tracker.working() => 1_000,
+        _ if tracker.visible() => 1_500,
+        // En otra sección no hay nada que ver, salvo que se vuelva al chat.
+        _ => 3_000,
+    })
+}
+
 pub struct Update {
     /// `desktop:<id>`
     pub agent: String,
@@ -42,7 +52,10 @@ pub fn start(agents: Vec<DesktopAgent>, send: impl Fn(Update) + Send + 'static) 
         while alive.load(Ordering::Relaxed) {
             for (a, tracker, found, look_at) in &mut all {
                 let now = start.elapsed().as_millis() as u64;
-                if found.is_none() && Instant::now() >= *look_at {
+                if Instant::now() < *look_at {
+                    continue;
+                }
+                if found.is_none() {
                     *look_at = Instant::now() + Duration::from_secs(5);
                     *found = main_window(&a.exe);
                 }
@@ -57,6 +70,7 @@ pub fn start(agents: Vec<DesktopAgent>, send: impl Fn(Update) + Send + 'static) 
                     None => Reading { page: None, working: false },
                 });
                 let changes = tracker.step(now, reading);
+                *look_at = Instant::now() + pause_after(tracker);
                 if gone {
                     *found = None;
                 }
