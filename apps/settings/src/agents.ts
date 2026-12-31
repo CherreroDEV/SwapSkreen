@@ -1,11 +1,16 @@
 import { failure, invoke, type Agent } from "./api.js";
-import { h, toast } from "./dom.js";
+import { check, h, toast } from "./dom.js";
 import type { App } from "./main.js";
 
 const STATES: Record<string, string> = {
   idle: "En reposo", busy: "Trabajando", busy_provisional: "Sin confirmar", waiting_approval: "Pide permiso", done_unread: "Listo, sin leer",
 };
 const SOURCES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex" };
+
+const DESKTOP: Record<string, string> = {
+  "claude-chat": "Lee en su ventana si está respondiendo. Activa su modo de accesibilidad.",
+  "chatgpt-chat": "Sus tareas ya llegan por los hooks de Codex: instálalos abajo.",
+};
 
 let list: HTMLElement | null = null;
 let shown = "";
@@ -49,8 +54,13 @@ export function refreshAgents(app: App): void {
     ...agents.map(agentLine),
     ...app.config.desktop_agents.map((d) =>
       h("div", { className: "card line" }, h("span", { className: "dot" }),
-        h("div", { className: "grow dim" }, d.name, h("small", {}, d.exe)),
-        h("span", { className: "badge" }, "Disponible en la Fase 4"))));
+        h("div", { className: "grow dim" }, d.name, h("small", {}, DESKTOP[d.id] ?? d.exe)),
+        d.id === "claude-chat"
+          ? h("label", { className: "line" }, "Seguir", check(d.enabled, (v) => void app.save((c) => {
+              const mine = c.desktop_agents.find((o) => o.id === d.id);
+              if (mine) mine.enabled = v;
+            })))
+          : h("span", { className: "badge" }, d.id === "chatgpt-chat" ? "Con los hooks de Codex" : "Sin lector para esta app"))));
 }
 
 function hookCard(app: App, id: string, source: string): HTMLElement {

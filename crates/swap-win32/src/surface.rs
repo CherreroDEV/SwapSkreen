@@ -90,6 +90,15 @@ pub struct Uia {
     api: IUIAutomation,
     tabs: IUIAutomationCondition,
     panes: IUIAutomationCondition,
+    pages: IUIAutomationCondition,
+    stop: IUIAutomationCondition,
+}
+
+/// Página que muestra una aplicación basada en Chromium.
+pub struct WebPage {
+    pub url: String,
+    /// Se ve el botón de detener la respuesta.
+    pub stop: bool,
 }
 
 impl Uia {
@@ -109,7 +118,17 @@ impl Uia {
                 UIA_ControlTypePropertyId, &VARIANT::from(UIA_TabItemControlTypeId.0))?;
             let panes = api.CreatePropertyCondition(
                 UIA_ClassNamePropertyId, &VARIANT::from(BSTR::from("TermControl")))?;
-            Ok(Uia { api, tabs, panes })
+            let pages = api.CreatePropertyCondition(
+                UIA_AutomationIdPropertyId, &VARIANT::from(BSTR::from("RootWebArea")))?;
+            let named = |name: &str| api.CreatePropertyCondition(UIA_NamePropertyId, &VARIANT::from(BSTR::from(name)));
+            let mut names = named("Detener respuesta")?;
+            for other in ["Stop response", "Detener", "Stop"] {
+                names = api.CreateOrCondition(&names, &named(other)?)?;
+            }
+            let button = api.CreatePropertyCondition(
+                UIA_ControlTypePropertyId, &VARIANT::from(UIA_ButtonControlTypeId.0))?;
+            let stop = api.CreateAndCondition(&button, &names)?;
+            Ok(Uia { api, tabs, panes, pages, stop })
         }
     }
 
@@ -120,6 +139,20 @@ impl Uia {
             Vec::new()
         };
         View { hwnd, panes }
+    }
+
+    /// `None` si no se reconoce. La primera consulta activa la accesibilidad de la aplicación, que
+    /// tarda unos segundos en responder.
+    pub fn web_page(&self, hwnd: isize, prefix: &str) -> Option<WebPage> {
+        unsafe {
+            let root = self.api.ElementFromHandle(HWND(hwnd as _)).ok()?;
+            let url = all(&root, &self.pages).ok()?.into_iter().find_map(|p| {
+                let value: IUIAutomationValuePattern = p.GetCurrentPatternAs(UIA_ValuePatternId).ok()?;
+                value.CurrentValue().ok().map(|v| String::from_utf16_lossy(&v)).filter(|u| u.starts_with(prefix))
+            })?;
+            let stop = all(&root, &self.stop).ok()?;
+            Some(WebPage { url, stop: !stop.is_empty() })
+        }
     }
 
     fn terminal_panes(&self, hwnd: isize) -> Result<Vec<Pane>> {

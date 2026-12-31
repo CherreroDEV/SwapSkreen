@@ -102,7 +102,11 @@ await js("press('Cancelar')");
 await shot("3-juegos");
 
 await js("press('Agentes')");
-check("Chat y ChatGPT, para la Fase 4", (await text()).split("Disponible en la Fase 4").length === 3);
+check("ChatGPT llega por los hooks de Codex", (await text()).includes("Con los hooks de Codex"));
+await js("$('label.line input').click()");
+check("se puede seguir Claude Chat", await until(() => /id = "claude-chat"[\s\S]*?enabled = true/.test(config())));
+await js("$('label.line input').click()");
+check("y dejar de seguirlo", await until(() => !config().includes("enabled = true")));
 check("hooks sin instalar", await until(async () => (await text()).split("Sin instalar").length === 3), await text());
 await js("press('Instalar')");
 check("enseña el diff antes de tocar nada", await until(() => js("$('pre')?.textContent.includes('swap-hook')")) && !readFileSync(join(user, ".claude", "settings.json"), "utf8").includes("swap-hook"));

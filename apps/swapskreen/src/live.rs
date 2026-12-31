@@ -157,7 +157,11 @@ impl App {
             // El juego de `--game` es de esta sesión y no está en el archivo.
             new.games.insert(0, self.config.games.remove(0));
         }
+        let desktop = new.desktop_agents != self.config.desktop_agents;
         self.config = new;
+        if desktop {
+            self.watch_desktop();
+        }
         if let Err(e) = self.server.set_titles(self.config.hud.task_titles) {
             log!("No se pudo avisar a los relés: {e}");
         }

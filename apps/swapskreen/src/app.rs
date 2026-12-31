@@ -101,6 +101,7 @@ pub enum Msg {
     GameExited(u32),
     Ui(UiEvent),
     LaunchFailed(String, String),
+    Desktop(crate::desktop::Update),
     /// Respuesta a la petición de permisos de administrador.
     Elevated(Result<(), String>),
 }
@@ -163,6 +164,10 @@ pub struct App {
     pub game_arg: Option<String>,
     /// Monitor objetivo elegido durante un cambio en curso.
     pub next_monitor: Option<Monitor>,
+    /// Observador de aplicaciones de chat, si hay alguna activada.
+    desktop: Option<Arc<std::sync::atomic::AtomicBool>>,
+    /// Ventanas que muestran ahora su chat, y no otra sección.
+    chats: Vec<isize>,
     /// Último suceso recibido de cada tipo de agente.
     sources: HashMap<String, u64>,
     front: isize,
@@ -250,6 +255,8 @@ pub fn run(start: Start) -> Result<(), String> {
         admin: process::is_elevated(std::process::id()) == Some(true),
         game_arg,
         next_monitor: None,
+        desktop: None,
+        chats: Vec::new(),
         sources: HashMap::new(),
         front: 0,
         listening: false,
@@ -271,9 +278,7 @@ pub fn run(start: Start) -> Result<(), String> {
         log!("aviso: no se podrá detectar el bloqueo de Windows");
     }
     log!("SwapSkreen en marcha en 127.0.0.1:{}. Ctrl+C para salir.", app.server.runtime.port);
-    for d in app.config.desktop_agents.iter().filter(|d| d.enabled) {
-        log!("aviso: {} está activado, pero su detección llega en la Fase 4.", d.name);
-    }
+    app.watch_desktop();
     app.find_game();
     if app.game.is_none() {
         log!("Esperando a que se abra el juego.");
@@ -399,6 +404,7 @@ impl App {
                 c.hud.monitor = monitor.clone();
                 (c.hud.x, c.hud.y) = (x, y);
             }),
+            Msg::Desktop(u) => self.desktop_update(u),
             Msg::LaunchFailed(path, e) => self.launch_failed(&path, e),
             Msg::Elevated(Ok(())) => post(WM_CLOSE, 0),
             Msg::Elevated(Err(e)) => self.notify(format!("Sigo sin permisos de administrador: {e}")),
@@ -804,9 +810,74 @@ impl App {
         }
     }
 
+    // ---- Chats de escritorio ----
+
+    /// Empieza a observar los chats activados, o deja de hacerlo.
+    pub fn watch_desktop(&mut self) {
+        if let Some(old) = self.desktop.take() {
+            old.store(false, Ordering::Relaxed);
+        }
+        self.chats.clear();
+        let gone: Vec<AgentId> = self.agents.keys().filter(|id| id.0.starts_with("desktop:")).cloned().collect();
+        gone.iter().for_each(|id| self.forget(id));
+        let wanted: Vec<_> = self.config.desktop_agents.iter().filter(|a| crate::desktop::supported(a)).cloned().collect();
+        if !wanted.is_empty() {
+            let send = self.sender();
+            self.desktop = Some(crate::desktop::start(wanted, move |u| send(Msg::Desktop(u))));
+        }
+    }
+
+    fn desktop_update(&mut self, u: crate::desktop::Update) {
+        use swap_adapters::desktop::Change;
+        // Un aviso de un observador ya parado.
+        if self.desktop.is_none() {
+            return;
+        }
+        let (id, hwnd, now) = (AgentId(u.agent.clone()), u.window.hwnd, self.now());
+        let signal = match u.change {
+            Change::Closed => {
+                self.chats.retain(|h| *h != hwnd);
+                return self.forget(&id);
+            }
+            Change::Visible(yes) => {
+                self.chats.retain(|h| *h != hwnd);
+                if yes {
+                    self.chats.push(hwnd);
+                }
+                return self.refresh_front();
+            }
+            Change::Opened => {
+                log!("Nuevo agente: {}", u.name);
+                self.agents.insert(id.clone(), AgentInfo {
+                    source: "desktop".into(), project: String::new(), label: u.name, prompt: None, window: None,
+                    tasks: Default::default(), pid: u.window.pid, ancestors: Vec::new(), surface: None, on_target: true,
+                    elevated: false,
+                });
+                Signal::SessionStarted
+            }
+            Change::Started => Signal::PromptSubmitted,
+            Change::AlreadyWorking => Signal::ToolFinished { request: None, started_at: Some(now + 1) },
+            Change::Finished => Signal::TurnCompleted { background_agents: 0 },
+            Change::Lost => Signal::Interrupted,
+        };
+        if self.config.hud.task_titles && let Some(a) = self.agents.get_mut(&id) {
+            a.window = u.title;
+        }
+        self.dispatch(Event::Signal { agent: id.clone(), layer: Layer::Uia, sent_at: now, signal });
+        if u.change == Change::Opened {
+            self.bind(id, format!("{}#chat", surface::of_window(hwnd)));
+        }
+    }
+
+    /// Una ventana de escritorio con el chat a la vista no es la misma superficie que su otra sección.
+    fn section(&self, s: String) -> Surface {
+        let chat = !s.contains('/') && surface::hwnd_of(&s).is_some_and(|h| self.chats.contains(&h));
+        Surface(if chat { format!("{s}#chat") } else { s })
+    }
+
     fn context(&mut self, place: Place, view: Option<&View>) {
-        let focused = view.and_then(View::focused).map(Surface);
-        let visible = view.map(View::visible).unwrap_or_default().into_iter().map(Surface).collect();
+        let focused = view.and_then(View::focused).map(|s| self.section(s));
+        let visible = view.map(View::visible).unwrap_or_default().into_iter().map(|s| self.section(s)).collect();
         self.dispatch(Event::Context { place, focused, visible });
     }
 
@@ -845,7 +916,8 @@ impl App {
             } else {
                 self.is_dev(under).then(|| surface::of_window(under))
             };
-            self.dispatch(Event::Pointer { over: over.map(Surface) });
+            let over = over.map(|s| self.section(s));
+            self.dispatch(Event::Pointer { over });
         }
     }
 
@@ -1097,7 +1169,8 @@ impl App {
         let Some(a) = self.agents.get_mut(&id) else { return };
         let Some(surface) = a.surface.as_deref().filter(|s| surface::hwnd_of(s) == Some(front)) else { return };
         // Sin panel propio, la ventana puede cambiar de conversación sin avisar: solo vale tras su prompt.
-        if !surface.contains('/') && now > self.titled_at + TITLE_MS {
+        // El de un chat observado lo trae su observador.
+        if surface.contains('#') || !surface.contains('/') && now > self.titled_at + TITLE_MS {
             return;
         }
         if let Some(t) = swap_adapters::title::from_window(&window::title(front), &a.project) {

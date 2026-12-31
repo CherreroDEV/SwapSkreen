@@ -42,6 +42,11 @@ pub struct Translated {
 pub fn translate(source: Source, input: &Value, now: u64) -> Option<Translated> {
     let text = |k: &str| input[k].as_str();
     let event = text("hook_event_name")?;
+    // ChatGPT Desktop abre sesiones internas de un par de segundos al terminar cada respuesta.
+    // No se guardan en disco, y eso las distingue de las del usuario.
+    if source == Source::Codex && input.get("transcript_path").is_some_and(Value::is_null) {
+        return None;
+    }
     let mut fingerprint = None;
     let mut tool_started_at = None;
     let mut background = Background::default();
@@ -229,6 +234,16 @@ mod tests {
     fn counts_background_work() {
         let t = cc(json!({"hook_event_name":"Stop","background_tasks":[{"type":"subagent"},{"type":"shell"},{"type":"workflow"}]})).unwrap();
         assert_eq!(t.background, Background { agents: 2, shells: 1 });
+    }
+
+    #[test]
+    fn ignores_codex_sessions_without_transcript() {
+        let mut v = json!({"hook_event_name":"UserPromptSubmit","session_id":"s","transcript_path":null});
+        assert_eq!(translate(Source::Codex, &v, 0), None);
+        v["transcript_path"] = json!("rollout.jsonl");
+        assert!(translate(Source::Codex, &v, 0).is_some());
+        v.as_object_mut().unwrap().remove("transcript_path");
+        assert!(translate(Source::Codex, &v, 0).is_some(), "versiones que no lo informan");
     }
 
     #[test]

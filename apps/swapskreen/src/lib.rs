@@ -1,6 +1,7 @@
 //! SwapSkreen: cambia entre agentes de IA y un juego dentro de un mismo monitor.
 mod app;
 mod binder;
+mod desktop;
 mod hooks;
 mod launcher;
 mod live;
@@ -88,6 +89,15 @@ pub fn windowless() {
         .is_ok()
     {
         return;
+    }
+    let installed = swap_config::home().join("bin").join("swap-hook.exe");
+    if let Ok(me) = std::env::current_exe() {
+        log::open(&swap_config::home());
+        match hooks::refresh_relay(&me.with_file_name("swap-hook.exe"), &installed) {
+            Ok(true) => log::line(format_args!("Relé de los hooks actualizado.")),
+            Ok(false) => {}
+            Err(e) => log::line(format_args!("No se pudo actualizar el relé de los hooks: {e}")),
+        }
     }
     if let Err(e) = run(game.as_deref(), game.is_none()) {
         use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW};

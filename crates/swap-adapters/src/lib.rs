@@ -1,4 +1,5 @@
 //! Traduce los hooks de cada agente al contrato común e instala sus entradas.
+pub mod desktop;
 pub mod install;
 mod translate;
 
