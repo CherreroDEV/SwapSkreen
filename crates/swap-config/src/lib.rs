@@ -10,6 +10,7 @@ pub struct Config {
     pub general: General,
     pub automation: Settings,
     pub hotkeys: Hotkeys,
+    pub hud: Hud,
     pub games: Vec<Game>,
     pub desktop_agents: Vec<DesktopAgent>,
 }
@@ -38,10 +39,60 @@ pub enum Detection {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+pub struct Hud {
+    pub in_game: HudInGame,
+    /// Vacío: el primer monitor que no sea el objetivo.
+    pub secondary_monitor: String,
+    pub secondary_corner: Corner,
+    /// Porcentaje.
+    pub opacity: u8,
+    pub collapsed: bool,
+    /// Posición dentro del espacio libre del monitor: 0 es izquierda o arriba, 1 derecha o abajo.
+    pub x: f32,
+    pub y: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HudInGame {
+    #[default]
+    Hidden,
+    Secondary,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Corner {
+    TopLeft,
+    #[default]
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+impl Default for Hud {
+    fn default() -> Self {
+        Hud {
+            in_game: HudInGame::Hidden,
+            secondary_monitor: String::new(),
+            secondary_corner: Corner::TopRight,
+            opacity: 95,
+            collapsed: false,
+            // Abajo a la derecha: no tapa pestañas, botones de ventana ni la línea de la terminal.
+            x: 1.0,
+            y: 1.0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct General {
     /// Identificador estable del monitor. Vacío: el principal.
     pub target_monitor: String,
     pub sound: bool,
+    /// Ofrecer un juego al abrir la versión sin consola.
+    pub launcher_on_start: bool,
     /// Programas cuyas ventanas cuentan como desarrollo aunque no tengan un agente.
     pub dev_apps: Vec<String>,
 }
@@ -54,6 +105,7 @@ pub struct Hotkeys {
     pub next_ready: String,
     pub mark_read: String,
     pub postpone_return: String,
+    pub return_no_pause: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -66,6 +118,20 @@ pub struct Game {
     pub pause: Pause,
     pub pause_key: String,
     pub pause_delay_ms: u64,
+    /// Aviso antes de volver; sin valor, el general.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prewarn_ms: Option<u64>,
+    /// Quitar la pausa al volver al juego, si la puso SwapSkreen.
+    pub resume_on_enter: bool,
+    /// Enviar la tecla en todos los saltos, aunque SwapSkreen no pausara el juego.
+    pub resume_always: bool,
+    /// Vacía: la misma que `pause_key`.
+    pub resume_key: String,
+    pub resume_delay_ms: u64,
+    /// Acceso directo o programa con el que se abre.
+    pub launch_path: String,
+    /// Segundos desde 1970; ordena los recientes.
+    pub last_played: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,6 +150,7 @@ impl Default for Config {
             general: General::default(),
             automation: Settings::default(),
             hotkeys: Hotkeys::default(),
+            hud: Hud::default(),
             games: Vec::new(),
             desktop_agents: vec![
                 DesktopAgent::chat("claude-chat", "Claude Desktop (Chat)", "claude.exe"),
@@ -124,6 +191,7 @@ impl Default for General {
         General {
             target_monitor: String::new(),
             sound: true,
+            launcher_on_start: true,
             dev_apps: ["WindowsTerminal.exe", "Code.exe", "Cursor.exe", "claude.exe", "ChatGPT.exe"].map(String::from).to_vec(),
         }
     }
@@ -137,6 +205,7 @@ impl Default for Hotkeys {
             next_ready: "Ctrl+Alt+N".into(),
             mark_read: "Ctrl+Alt+L".into(),
             postpone_return: "Ctrl+Alt+Z".into(),
+            return_no_pause: "Ctrl+Alt+X".into(),
         }
     }
 }
@@ -150,6 +219,13 @@ impl Default for Game {
             pause: Pause::Key,
             pause_key: "Esc".into(),
             pause_delay_ms: 120,
+            prewarn_ms: None,
+            resume_on_enter: false,
+            resume_always: false,
+            resume_key: String::new(),
+            resume_delay_ms: 120,
+            launch_path: String::new(),
+            last_played: 0,
         }
     }
 }
@@ -159,6 +235,10 @@ impl Game {
         (!self.exe.is_empty() || !self.title_pattern.is_empty())
             && (self.exe.is_empty() || self.exe.eq_ignore_ascii_case(exe))
             && title.to_lowercase().contains(&self.title_pattern.to_lowercase())
+    }
+
+    pub fn resume_key(&self) -> &str {
+        if self.resume_key.is_empty() { &self.pause_key } else { &self.resume_key }
     }
 }
 
@@ -186,6 +266,12 @@ impl Config {
         if a.user_active_ms < 5_000 {
             return Err("user_active_ms debe ser 5000 o más".into());
         }
+        if !(0.0..=1.0).contains(&c.hud.x) || !(0.0..=1.0).contains(&c.hud.y) {
+            return Err("hud.x y hud.y deben estar entre 0 y 1".into());
+        }
+        if !(30..=100).contains(&c.hud.opacity) {
+            return Err("hud.opacity debe estar entre 30 y 100".into());
+        }
         for (i, d) in c.desktop_agents.iter().enumerate() {
             if d.id.is_empty() || d.exe.is_empty() {
                 return Err("cada [[desktop_agents]] necesita id y exe".into());
@@ -195,6 +281,35 @@ impl Config {
             }
         }
         Ok(c)
+    }
+
+    /// Juegos que se pueden abrir, del más reciente al más antiguo.
+    pub fn launchable(&self) -> Vec<&Game> {
+        let mut v: Vec<&Game> = self.games.iter().filter(|g| !g.launch_path.is_empty()).collect();
+        v.sort_by_key(|g| std::cmp::Reverse(g.last_played));
+        v
+    }
+
+    /// Asocia un acceso directo con el programa que resultó ser el juego. No duplica perfiles.
+    pub fn link_game(&mut self, launch_path: &str, exe: &str, name: &str, now: u64) {
+        let same_path = |g: &Game| !g.launch_path.is_empty() && g.launch_path.eq_ignore_ascii_case(launch_path);
+        let at = self
+            .games
+            .iter()
+            .position(same_path)
+            .or_else(|| self.games.iter().position(|g| !exe.is_empty() && g.exe.eq_ignore_ascii_case(exe)));
+        let g = match at {
+            Some(i) => &mut self.games[i],
+            None => {
+                self.games.push(Game { name: name.into(), ..Game::default() });
+                self.games.last_mut().expect("recién añadido")
+            }
+        };
+        g.launch_path = launch_path.into();
+        if !exe.is_empty() {
+            g.exe = exe.into();
+        }
+        g.last_played = now;
     }
 
     /// Lee la configuración; si no existe, la crea con los valores por defecto.
@@ -257,6 +372,9 @@ mod tests {
             "version = 2",
             "[[desktop_agents]]\nname = \"sin id\"",
             "[[desktop_agents]]\nid=\"a\"\nexe=\"x\"\n[[desktop_agents]]\nid=\"a\"\nexe=\"y\"",
+            "[hud]\nx = 1.5",
+            "[hud]\nopacity = 5",
+            "[hud]\nin_game = \"encima\"",
             "esto no es toml",
         ] {
             assert!(Config::parse(bad).is_err(), "{bad}");
@@ -279,5 +397,29 @@ mod tests {
         assert!(g.matches("sim.EXE", "Mi Vuelo 3"));
         assert!(!g.matches("sim.exe", "menú"));
         assert!(!Game::default().matches("a.exe", "b"));
+    }
+
+    #[test]
+    fn phase_2_file_still_loads() {
+        let c = Config::parse("version = 1\n[hotkeys]\nforce_game = \"Ctrl+Alt+F\"\n[[games]]\nexe = \"a.exe\"\npause_key = \"P\"").unwrap();
+        assert_eq!(c.hotkeys.return_no_pause, "Ctrl+Alt+X");
+        assert_eq!(c.games[0].resume_key(), "P");
+        assert!(!c.games[0].resume_on_enter);
+    }
+
+    #[test]
+    fn linking_a_game_never_duplicates_it() {
+        let mut c = Config::default();
+        c.games.push(Game { exe: "Sim.exe".into(), pause_key: "P".into(), ..Game::default() });
+        c.link_game("C:\\d\\Sim.url", "sim.exe", "Sim", 5);
+        assert_eq!((c.games.len(), c.games[0].pause_key.as_str()), (1, "P"));
+        // Lo primero que apareció era un lanzador: se corrige el mismo perfil.
+        c.link_game("c:\\D\\sim.url", "Sim-Shipping.exe", "Sim", 6);
+        assert_eq!((c.games.len(), c.games[0].exe.as_str()), (1, "Sim-Shipping.exe"));
+        c.link_game("C:\\d\\otro.lnk", "", "Otro", 9);
+        assert_eq!(c.launchable().iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), ["Otro", ""]);
+        assert!(!c.games[1].matches("explorer.exe", "algo"), "sin programa conocido no coincide con nada");
+        let text = toml::to_string_pretty(&c).unwrap();
+        assert_eq!(Config::parse(&text).unwrap(), c);
     }
 }

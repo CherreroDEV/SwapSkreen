@@ -285,6 +285,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "swap-hud"
+version = "0.1.0"
+dependencies = [
+ "swap-core",
+ "swap-win32",
+ "windows",
+]
+
+[[package]]
 name = "swap-ipc"
 version = "0.1.0"
 dependencies = [
@@ -300,6 +309,7 @@ dependencies = [
 name = "swap-win32"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "windows",
 ]
 

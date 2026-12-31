@@ -5,6 +5,7 @@ compile_error!("SwapSkreen solo funciona en Windows");
 pub mod airlock;
 pub mod focus;
 pub mod input;
+pub mod launch;
 pub mod monitor;
 pub mod process;
 pub mod surface;

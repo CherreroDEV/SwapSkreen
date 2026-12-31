@@ -27,14 +27,17 @@ pub fn started_at(pid: u32) -> Option<u64> {
 }
 
 pub fn exe_name(pid: u32) -> Option<String> {
+    path(pid)?.rsplit('\\').next().map(str::to_owned)
+}
+
+pub fn path(pid: u32) -> Option<String> {
     let p = open(pid)?;
     let mut buf = [0u16; 1024];
     let mut len = buf.len() as u32;
     unsafe {
         QueryFullProcessImageNameW(p.0, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).ok()?;
     }
-    let path = String::from_utf16_lossy(&buf[..len as usize]);
-    path.rsplit('\\').next().map(str::to_owned)
+    Some(String::from_utf16_lossy(&buf[..len as usize]))
 }
 
 /// `None` si Windows no deja consultarlo; conviene tratarlo como elevado.
