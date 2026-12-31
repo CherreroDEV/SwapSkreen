@@ -1,0 +1,4 @@
+/target
+/apps/settings/node_modules
+/apps/settings/dist
+*.log
