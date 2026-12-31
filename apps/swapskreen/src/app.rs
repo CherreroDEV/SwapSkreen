@@ -103,7 +103,8 @@ pub enum Msg {
     Ipc(Incoming),
     Seen(Seen),
     Switched(Switched),
-    AgentExited(AgentId, u32),
+    /// PID e inicio del proceso que ha terminado.
+    AgentExited(u32, u64),
     GameExited(u32),
     Ui(UiEvent),
     LaunchFailed(String, String),
@@ -152,6 +153,8 @@ pub struct App {
     binds: Vec<PendingBind>,
     /// En la última consulta, Windows esperaba al juego congelado.
     frozen_waits: bool,
+    /// Procesos de agentes con un hilo esperando a que terminen.
+    watched_pids: Vec<(u32, u64)>,
     locked: bool,
     asleep: bool,
     /// Reinicios seguidos del observador sin respuesta.
@@ -251,6 +254,7 @@ pub fn run(start: Start) -> Result<(), String> {
         enters: Enters::default(),
         binds: Vec::new(),
         frozen_waits: false,
+        watched_pids: Vec::new(),
         locked: false,
         asleep: false,
         restarts: 0,
@@ -361,7 +365,9 @@ impl App {
                 WM_FRONT if std::env::var("SWAPSKREEN_FAULT").is_ok_and(|v| v == "avisos") => {}
                 WM_FRONT => {
                     self.refresh_front();
-                    unsafe { SetTimer(Some(HWND(WINDOW.load(Ordering::Relaxed) as _)), TIMER_SETTLE, SETTLE_MS, None) };
+                    // Entre dos ventanas puede no haber ninguna activa: se vuelve a mirar enseguida.
+                    let soon = if window::foreground() == 0 { 50 } else { SETTLE_MS };
+                    unsafe { SetTimer(Some(HWND(WINDOW.load(Ordering::Relaxed) as _)), TIMER_SETTLE, soon, None) };
                 }
                 WM_TIMER if msg.wParam.0 == TIMER_SETTLE => {
                     unsafe {
@@ -444,10 +450,10 @@ impl App {
             Msg::Elevated(Err(e)) => self.notify(format!("Sigo sin permisos de administrador: {e}")),
             Msg::Seen(s) => self.seen(s),
             Msg::Switched(s) => self.switched(s),
-            Msg::AgentExited(id, pid) => {
-                if self.agents.get(&id).is_some_and(|a| a.pid == pid) {
-                    self.forget(&id);
-                }
+            Msg::AgentExited(pid, started) => {
+                self.watched_pids.retain(|w| *w != (pid, started));
+                let gone: Vec<AgentId> = self.agents.iter().filter(|(_, a)| a.pid == pid).map(|(id, _)| id.clone()).collect();
+                gone.iter().for_each(|id| self.forget(id));
             }
             Msg::GameExited(pid) => {
                 if self.game.as_ref().is_some_and(|(w, _)| w.pid == pid) {
@@ -641,12 +647,12 @@ impl App {
             let pid = e.origin.agent_pid;
             let info = AgentInfo { source: e.source.clone(), project: e.cwd_name.clone(), label, prompt: None, window: None, tasks: Default::default(), pid, ancestors: e.origin.ancestor_pids.clone(), surface: None, on_target: true, elevated: e.origin.elevated };
             self.agents.insert(id.clone(), info);
-            if process::started_at(pid) == Some(e.origin.agent_started_at) {
-                let (tx, id) = (self.tx.clone(), id.clone());
-                process::on_exit(pid, move || {
-                    let _ = tx.send(Msg::AgentExited(id, pid));
-                    post(WM_APP, 0);
-                });
+            // Un mismo proceso puede abrir muchas sesiones: basta con vigilarlo una vez.
+            let started = e.origin.agent_started_at;
+            if process::started_at(pid) == Some(started) && !self.watched_pids.contains(&(pid, started)) {
+                self.watched_pids.push((pid, started));
+                let send = self.sender();
+                process::on_exit(pid, move || send(Msg::AgentExited(pid, started)));
             }
         }
         let within = match e.kind {
@@ -862,6 +868,11 @@ impl App {
         if front != 0 && front != self.front && front != self.airlock && !self.switching() {
             log!("Cambio de ventana sin aviso de Windows; actualizo.");
             self.refresh_front();
+            // El motor debe saber que se salió del juego antes de recibir el suceso que lo ha delatado;
+            // el detalle del panel llega después, desde el observador.
+            if self.is_dev(front) {
+                self.context(Place::Dev, None);
+            }
         }
     }
 
