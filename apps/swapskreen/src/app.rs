@@ -33,6 +33,7 @@ use windows::core::{BOOL, w};
 const WM_FRONT: u32 = WM_APP + 1;
 const WM_LOCK: u32 = WM_APP + 2;
 const WM_MONITORS: u32 = WM_APP + 3;
+const WM_SLEEP: u32 = WM_APP + 4;
 const TIMER_DEADLINE: usize = 1;
 const TIMER_POLL: usize = 2;
 const TIMER_SETTLE: usize = 3;
@@ -63,8 +64,13 @@ fn post(msg: u32, wp: usize) {
 
 unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     const WM_WTSSESSION_CHANGE: u32 = 0x02b1;
+    // Bloqueo (7) y desbloqueo (8) de la sesión.
     if msg == WM_WTSSESSION_CHANGE && matches!(wp.0, 7 | 8) {
         post(WM_LOCK, (wp.0 == 7) as usize);
+    }
+    // Suspensión (4) y vuelta (18) del equipo.
+    if msg == WM_POWERBROADCAST && matches!(wp.0, 4 | 18) {
+        post(WM_SLEEP, (wp.0 == 4) as usize);
     }
     if msg == WM_DISPLAYCHANGE || msg == WM_SETTINGCHANGE {
         post(WM_MONITORS, 0);
@@ -146,6 +152,8 @@ pub struct App {
     binds: Vec<PendingBind>,
     /// En la última consulta, Windows esperaba al juego congelado.
     frozen_waits: bool,
+    locked: bool,
+    asleep: bool,
     /// Reinicios seguidos del observador sin respuesta.
     restarts: u32,
     pub game: Option<(WindowRef, Game)>,
@@ -243,6 +251,8 @@ pub fn run(start: Start) -> Result<(), String> {
         enters: Enters::default(),
         binds: Vec::new(),
         frozen_waits: false,
+        locked: false,
+        asleep: false,
         restarts: 0,
         game: None,
         game_blocked: false,
@@ -359,7 +369,14 @@ impl App {
                     }
                     self.refresh_front();
                 }
-                WM_LOCK => self.dispatch(Event::Locked(msg.wParam.0 == 1)),
+                WM_LOCK => {
+                    self.locked = msg.wParam.0 == 1;
+                    self.hold();
+                }
+                WM_SLEEP => {
+                    self.asleep = msg.wParam.0 == 1;
+                    self.hold();
+                }
                 WM_TIMER if msg.wParam.0 == TIMER_DEADLINE => {
                     self.settle_binds();
                     self.dispatch(Event::Tick);
@@ -380,6 +397,17 @@ impl App {
 
     pub fn sender(&self) -> impl Fn(Msg) + Send + Sync + use<> {
         sender(&self.tx)
+    }
+
+    /// Con la sesión bloqueada o el equipo dormido no se mueve nada. Al volver tampoco, hasta que
+    /// algo cambie: los plazos vencidos mientras tanto ya no significan nada.
+    fn hold(&mut self) {
+        let still = self.locked || self.asleep;
+        log!("{}", if still { "Sesión bloqueada o equipo en suspensión." } else { "De vuelta." });
+        self.dispatch(Event::Locked(still));
+        if !still {
+            self.monitors_changed();
+        }
     }
 
     pub fn now(&self) -> u64 {

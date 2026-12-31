@@ -1,5 +1,5 @@
-import { invoke, type Config } from "./api.js";
-import { check, h, number, row, select } from "./dom.js";
+import { failure, invoke, type Config } from "./api.js";
+import { check, h, number, row, select, toast } from "./dom.js";
 import type { App } from "./main.js";
 
 const HOTKEYS: [string, string][] = [
@@ -31,8 +31,23 @@ export function flowPage(app: App): HTMLElement[] {
     row("general.sound", "Avisar con un sonido", "El de Windows, antes de volver del juego.", h("div", { className: "unit" },
       check(app.config.general.sound, (v) => void app.save((c) => { c.general.sound = v; })),
       h("button", { onclick: () => void invoke("play_sound") }, "Probar"))),
+    autostart(),
     row("general.launcher_on_start", "Ofrecer un juego al abrir", "Si no hay ninguno en marcha.", check(app.config.general.launcher_on_start, (v) => void app.save((c) => { c.general.launcher_on_start = v; }))),
   ];
+}
+
+function autostart(): HTMLElement {
+  const box = check(false, (v) => void invoke("set_autostart", { on: v }).then(() => toast(v ? "Se abrirá con Windows" : "Ya no se abrirá con Windows"), (e) => toast(failure(e).error, true)).then(refresh));
+  const line = row("autostart", "Abrir al iniciar sesión en Windows", "Sin administrador. No ofrece un juego al arrancar.", box);
+  const refresh = async (): Promise<void> => {
+    const now = await invoke<string>("autostart_status");
+    box.checked = now === "on";
+    line.querySelector(".hint")?.remove();
+    const hint = { elsewhere: "Ahora se abre otra copia de SwapSkreen, en otra carpeta. Márcalo para usar esta.", blocked: "Lo desactivaste en Windows. Márcalo para volver a activarlo." }[now];
+    if (hint) line.append(h("div", { className: "hint" }, hint));
+  };
+  void refresh();
+  return line;
 }
 
 function keyName(e: KeyboardEvent): string | null {

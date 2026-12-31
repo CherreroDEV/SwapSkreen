@@ -156,6 +156,23 @@ fn altgr_symbol(key: String) -> Option<String> {
     }
 }
 
+/// `off`, `on`, `elsewhere` o `blocked`.
+#[tauri::command(async)]
+fn autostart_status() -> &'static str {
+    use swap_win32::autostart::{NAME, Status, status};
+    match status(NAME, &sibling("swapskreenw.exe")) {
+        Status::Off => "off",
+        Status::On => "on",
+        Status::Elsewhere(_) => "elsewhere",
+        Status::BlockedByWindows => "blocked",
+    }
+}
+
+#[tauri::command(async)]
+fn set_autostart(on: bool) -> Result<(), String> {
+    swap_win32::autostart::set(swap_win32::autostart::NAME, &sibling("swapskreenw.exe"), on)
+}
+
 #[tauri::command(async)]
 fn play_sound() {
     unsafe {
@@ -196,7 +213,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             get_config, put_config, get_state, command, launch, start_core, monitors, windows, pick_game, anti_cheat,
-            hooks, altgr_symbol, play_sound
+            hooks, altgr_symbol, play_sound, autostart_status, set_autostart
         ])
         .run(tauri::generate_context!())
         .expect("no se pudo abrir el panel");

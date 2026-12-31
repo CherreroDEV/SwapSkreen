@@ -73,10 +73,12 @@ pub fn windowless() {
         return;
     }
     let mut args = std::env::args().skip(1);
-    let (mut game, mut replaced) = (None, None);
+    let (mut game, mut replaced, mut startup) = (None, None, false);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--game" => game = args.next(),
+            // Al iniciar sesión nadie ha pedido jugar todavía.
+            "--startup" => startup = true,
             "--replace" => replaced = args.next().and_then(|p| p.parse::<u32>().ok()),
             _ => {}
         }
@@ -86,7 +88,7 @@ pub fn windowless() {
         swap_win32::process::on_exit(pid, move || _ = tx.send(()));
         let _ = rx.recv_timeout(Duration::from_secs(10));
     } else if Client::discover(&swap_config::home(), Duration::from_millis(500))
-        .and_then(|c| c.post("/v1/launcher", ""))
+        .and_then(|c| if startup { c.get("/v1/health") } else { c.post("/v1/launcher", "") })
         .is_ok()
     {
         return;
@@ -100,7 +102,7 @@ pub fn windowless() {
             Err(e) => log::line(format_args!("No se pudo actualizar el relé de los hooks: {e}")),
         }
     }
-    if let Err(e) = run(game.as_deref(), game.is_none()) {
+    if let Err(e) = run(game.as_deref(), game.is_none() && !startup) {
         use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW};
         use windows::core::{HSTRING, w};
         unsafe { MessageBoxW(None, &HSTRING::from(e), w!("SwapSkreen"), MB_ICONERROR) };
