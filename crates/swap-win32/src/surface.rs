@@ -94,6 +94,7 @@ pub struct Uia {
     stop: IUIAutomationCondition,
     mode: IUIAutomationCondition,
     edits: IUIAutomationCondition,
+    messages: IUIAutomationCondition,
 }
 
 /// Lo que identifica el modo de ChatGPT Desktop.
@@ -102,6 +103,8 @@ pub struct ModePage {
     pub mode: Option<String>,
     /// Nombre del cuadro de texto principal. Nunca su contenido.
     pub field: Option<String>,
+    /// Identificador interno del primer mensaje visible; vacío en un chat nuevo.
+    pub conversation: String,
     pub stop: bool,
 }
 
@@ -146,7 +149,9 @@ impl Uia {
             let mode = api.CreateAndCondition(&button, &api.CreateOrCondition(&part("modo actual:")?, &part("current mode:")?)?)?;
             let edits = api.CreatePropertyCondition(
                 UIA_ControlTypePropertyId, &VARIANT::from(UIA_EditControlTypeId.0))?;
-            Ok(Uia { api, tabs, panes, pages, stop, mode, edits })
+            let copy = api.CreateOrCondition(&named("Copiar mensaje")?, &named("Copy message")?)?;
+            let messages = api.CreateAndCondition(&button, &copy)?;
+            Ok(Uia { api, tabs, panes, pages, stop, mode, edits, messages })
         }
     }
 
@@ -182,7 +187,9 @@ impl Uia {
             // El último: los anteriores son buscadores y campos de la barra lateral.
             let field = all(&root, &self.edits).ok()?.last().and_then(name);
             let stop = !all(&root, &self.stop).ok()?.is_empty();
-            Some(ModePage { mode, field, stop })
+            let first = root.FindFirst(TreeScope_Descendants, &self.messages).ok();
+            let conversation = first.and_then(|m| runtime_id(&m).ok()).unwrap_or_default();
+            Some(ModePage { mode, field, conversation, stop })
         }
     }
 
@@ -195,7 +202,10 @@ impl Uia {
             }
             let value: IUIAutomationValuePattern = e.GetCurrentPatternAs(UIA_ValuePatternId).ok()?;
             let text = String::from_utf16_lossy(&value.CurrentValue().ok()?);
-            Some(text.chars().all(|c| c.is_whitespace() || matches!(c, '\u{200B}' | '\u{FEFF}')))
+            let text = text.trim_matches(|c: char| c.is_whitespace() || matches!(c, '\u{200B}' | '\u{FEFF}'));
+            // Algunas aplicaciones devuelven el texto de ayuda como si fuera contenido; también les da nombre.
+            let name = String::from_utf16_lossy(&e.CurrentName().unwrap_or_default());
+            Some(text.is_empty() || name.starts_with(text))
         }
     }
 

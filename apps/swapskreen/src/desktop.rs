@@ -43,7 +43,7 @@ fn reader(id: &str) -> Option<Reader> {
         }),
         // Solo el chat normal: «Trabaja con Codex» ya llega por sus hooks.
         "chatgpt-chat" => Some(|uia, hwnd| match uia.mode_page(hwnd) {
-            Some(p) => Reading { page: chatgpt_page(p.mode.as_deref(), p.field.as_deref()), working: p.stop },
+            Some(p) => Reading { page: chatgpt_page(p.mode.as_deref(), p.field.as_deref(), &p.conversation), working: p.stop },
             None => Reading { page: None, working: false },
         }),
         _ => None,

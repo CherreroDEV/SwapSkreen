@@ -123,19 +123,20 @@ pub fn claude_page(url: &str) -> Option<Page> {
 }
 
 /// Qué modo muestra ChatGPT Desktop. Su dirección interna no cambia, pero el botón de modo lo nombra
-/// («Cambiar de modo, modo actual: ChatGPT»). Con la barra lateral oculta queda el cuadro de texto.
-/// Si las dos señales se contradicen, manda el silencio: Codex ya avisa por sus hooks.
-pub fn chatgpt_page(mode: Option<&str>, field: Option<&str>) -> Option<Page> {
-    let is_chat = |name: &str| {
-        let n = name.trim().to_lowercase();
-        ["pregunta a chatgpt", "pregunta lo que quieras", "ask chatgpt", "ask anything", "message chatgpt"].contains(&n.as_str())
+/// («Cambiar de modo, modo actual: ChatGPT»). El nombre del cuadro de texto varía durante un chat,
+/// así que solo decide si el botón no está (barra lateral oculta) o para desmentirlo.
+/// `conversation` identifica la que se ve, sin decir nada de ella.
+pub fn chatgpt_page(mode: Option<&str>, field: Option<&str>, conversation: &str) -> Option<Page> {
+    let field = field.map(|f| f.trim().to_lowercase());
+    let has = |words: &[&str]| field.as_deref().is_some_and(|f| words.iter().any(|w| f.contains(w)));
+    let codex = has(&["codex", "¿qué quieres hacer", "what do you want to do", "what should we"]);
+    let chat = match mode {
+        Some(m) => m.rsplit(':').next().unwrap_or("").trim().eq_ignore_ascii_case("chatgpt"),
+        None if field.is_none() => return None,
+        None => has(&["pregunta a chatgpt", "pregunta lo que quieras", "chat temporal", "ask chatgpt", "ask anything", "temporary chat"]),
     };
-    let by_mode = mode.map(|m| m.rsplit(':').next().unwrap_or("").trim().eq_ignore_ascii_case("chatgpt"));
-    match (by_mode, field.map(is_chat)) {
-        (Some(true), Some(true) | None) | (None, Some(true)) => Some(Page::Chat(String::new())),
-        (None, None) => None,
-        _ => Some(Page::Other),
-    }
+    // Ante señales contradictorias, silencio: Codex ya avisa por sus hooks.
+    Some(if chat && !codex { Page::Chat(conversation.into()) } else { Page::Other })
 }
 
 #[cfg(test)]
@@ -202,21 +203,39 @@ mod tests {
 
     #[test]
     fn chatgpt_modes() {
-        let chat = Some(Page::Chat(String::new()));
+        let chat = Some(Page::Chat("c1".into()));
         let (gpt, codex) = (Some("Cambiar de modo, modo actual: ChatGPT"), Some("Cambiar de modo, modo actual: Codex"));
-        assert_eq!(chatgpt_page(gpt, Some("Pregunta a ChatGPT")), chat);
-        assert_eq!(chatgpt_page(Some("Switch mode, current mode: ChatGPT"), None), chat);
-        assert_eq!(chatgpt_page(None, Some("Pregunta a ChatGPT")), chat, "barra lateral oculta");
+        // El cuadro cambia de nombre a lo largo de un mismo chat.
+        for field in [Some("Pregunta a ChatGPT"), Some("Pregunta a ChatGPT y Chat temporal"), Some("Chat temporal"), Some("Otra cosa"), None] {
+            assert_eq!(chatgpt_page(gpt, field, "c1"), chat, "{field:?}");
+        }
+        assert_eq!(chatgpt_page(Some("Switch mode, current mode: ChatGPT"), None, "c1"), chat);
+        assert_eq!(chatgpt_page(None, Some("Chat temporal"), "c1"), chat, "barra lateral oculta");
         for (mode, field) in [
             (codex, Some("Trabaja con Codex")),
             (codex, None),
             (None, Some("¿Qué quieres hacer?")),
+            (None, Some("Otra cosa")),
             (gpt, Some("Trabaja con Codex")), // contradictorio
             (codex, Some("Pregunta a ChatGPT")),
         ] {
-            assert_eq!(chatgpt_page(mode, field), Some(Page::Other), "{mode:?} {field:?}");
+            assert_eq!(chatgpt_page(mode, field, "c1"), Some(Page::Other), "{mode:?} {field:?}");
         }
-        assert_eq!(chatgpt_page(None, None), None, "todavía no se lee");
+        assert_eq!(chatgpt_page(None, None, ""), None, "todavía no se lee");
+    }
+
+    #[test]
+    fn leaving_a_chat_halfway_is_not_an_ending() {
+        let mut t = Tracker::default();
+        t.step(0, chat("", false));
+        assert_eq!(t.step(1, chat("m1", true)), [Started]);
+        assert_eq!(t.step(2, chat("", false)), [Lost], "chat nuevo a media respuesta");
+        assert_eq!(t.step(9_000, chat("", false)), []);
+        t.step(9_001, chat("m2", true));
+        // Una respuesta larga puede retirar de la pantalla el primer mensaje: sigue contando.
+        assert_eq!(t.step(9_002, chat("m3", true)), [Lost, AlreadyWorking]);
+        t.step(9_003, chat("m3", false));
+        assert_eq!(t.step(10_600, chat("m3", false)), [Finished]);
     }
 
     #[test]
