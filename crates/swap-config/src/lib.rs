@@ -49,6 +49,8 @@ pub struct Hud {
     /// Porcentaje.
     pub opacity: u8,
     pub collapsed: bool,
+    /// Mostrar en qué trabaja cada agente; si no, solo la carpeta del proyecto.
+    pub task_titles: bool,
     /// Posición dentro del espacio libre del monitor: 0 es izquierda o arriba, 1 derecha o abajo.
     pub x: f32,
     pub y: f32,
@@ -81,6 +83,7 @@ impl Default for Hud {
             secondary_corner: Corner::TopRight,
             opacity: 95,
             collapsed: false,
+            task_titles: true,
             // Abajo a la derecha: no tapa pestañas, botones de ventana ni la línea de la terminal.
             x: 1.0,
             y: 1.0,

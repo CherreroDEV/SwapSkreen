@@ -48,6 +48,8 @@ const MAX_RESTARTS: u32 = 3;
 const SETTLE_MS: u32 = 500;
 const POLL_MS: u32 = 250;
 /// Antigüedad máxima del Enter que se asocia a un prompt o a una sesión recién abierta.
+/// Una aplicación de escritorio pone título a una conversación nueva unos segundos después.
+const TITLE_MS: u64 = 20_000;
 const ENTER_PROMPT: u64 = 2_000;
 const ENTER_SESSION: u64 = 10_000;
 
@@ -90,6 +92,7 @@ pub fn fault(name: &str, f: impl FnOnce()) {
     }
 }
 
+#[allow(clippy::large_enum_variant)] // Vive lo que tarda en procesarse.
 pub enum Msg {
     Ipc(Incoming),
     Seen(Seen),
@@ -104,7 +107,12 @@ pub enum Msg {
 
 struct AgentInfo {
     source: String,
+    project: String,
     label: String,
+    /// Resumen del prompt y título de su ventana. Nunca se registran ni se publican.
+    prompt: Option<String>,
+    window: Option<String>,
+    tasks: crate::tasks::Tally,
     pid: u32,
     ancestors: Vec<u32>,
     surface: Option<String>,
@@ -126,6 +134,7 @@ pub struct App {
     pub monitors: Vec<Monitor>,
     pub engine: Engine,
     board: Arc<StateBoard>,
+    pub server: Server,
     tx: Sender<Msg>,
     look: Sender<Look>,
     jobs: Sender<(Job, Monitor)>,
@@ -163,6 +172,8 @@ pub struct App {
     last_input: u64,
     last_key: u64,
     last_prompt: u64,
+    /// Último prompt escrito por el usuario.
+    titled_at: u64,
     last_line: String,
 }
 
@@ -198,7 +209,8 @@ pub fn run(start: Start) -> Result<(), String> {
     let (tx, rx) = mpsc::channel();
     let board = Arc::new(StateBoard::default());
     let (s1, s2, s3, s4) = (sender(&tx), sender(&tx), sender(&tx), sender(&tx));
-    let server = Server::start(&home, board.clone(), move |i| s1(Msg::Ipc(i))).map_err(|e| e.to_string())?;
+    let mut server = Server::start(&home, board.clone(), move |i| s1(Msg::Ipc(i))).map_err(|e| e.to_string())?;
+    server.set_titles(config.hud.task_titles).map_err(|e| e.to_string())?;
     let look = workers::observer(move |s| s2(Msg::Seen(s)));
     let (ready_tx, ready_rx) = mpsc::channel();
     let jobs = workers::switcher(ready_tx, move |s| s3(Msg::Switched(s)));
@@ -214,6 +226,7 @@ pub fn run(start: Start) -> Result<(), String> {
         config,
         monitor,
         board,
+        server,
         tx,
         look,
         jobs,
@@ -245,6 +258,7 @@ pub fn run(start: Start) -> Result<(), String> {
         last_input: 0,
         last_key: 0,
         last_prompt: 0,
+        titled_at: 0,
         last_line: String::new(),
     };
     unsafe {
@@ -256,7 +270,7 @@ pub fn run(start: Start) -> Result<(), String> {
     if !user_input::watch_session(hwnd) {
         log!("aviso: no se podrá detectar el bloqueo de Windows");
     }
-    log!("SwapSkreen en marcha en 127.0.0.1:{}. Ctrl+C para salir.", server.runtime.port);
+    log!("SwapSkreen en marcha en 127.0.0.1:{}. Ctrl+C para salir.", app.server.runtime.port);
     for d in app.config.desktop_agents.iter().filter(|d| d.enabled) {
         log!("aviso: {} está activado, pero su detección llega en la Fase 4.", d.name);
     }
@@ -273,8 +287,7 @@ pub fn run(start: Start) -> Result<(), String> {
     if workers::thaw() {
         log!("Juego reanudado al cerrar.");
     }
-    drop(server);
-    // Retira el HUD y el icono de la bandeja.
+    // Retira el HUD, el icono de la bandeja y runtime.json.
     drop(app);
     log!("SwapSkreen cerrado.");
     std::process::exit(0);
@@ -511,7 +524,7 @@ impl App {
                 total: if s.mode == Mode::Adaptive { settings.grace_ms } else { settings.settle_ms },
             },
             Phase::Prewarn { agent, until } => PhaseView::Prewarn {
-                who: self.label(agent),
+                who: self.title(agent).unwrap_or_else(|| self.label(agent)),
                 asks: s.agents.iter().any(|a| a.id == *agent && a.state == AgentState::WaitingApproval),
                 until: *until,
                 total: self.engine.prewarn(),
@@ -537,6 +550,7 @@ impl App {
             .map(|a| AgentRow {
                 id: a.id.clone(),
                 label: self.label(&a.id),
+                title: self.title(&a.id),
                 state: a.state,
                 since: a.since,
                 failed: a.failed,
@@ -544,7 +558,7 @@ impl App {
                 located: a.located,
                 on_target: a.on_target,
                 blocked: !self.admin && self.agents.get(&a.id).is_some_and(|i| i.elevated),
-                progress: None,
+                progress: self.agents.get(&a.id).and_then(|i| i.tasks.count()),
             })
             .collect();
         let hud = HudState {
@@ -584,7 +598,7 @@ impl App {
                 log!("  Se ejecuta como administrador: Windows no dejará volver a su ventana. Usa un perfil sin elevar.");
             }
             let pid = e.origin.agent_pid;
-            let info = AgentInfo { source: e.source.clone(), label, pid, ancestors: e.origin.ancestor_pids.clone(), surface: None, on_target: true, elevated: e.origin.elevated };
+            let info = AgentInfo { source: e.source.clone(), project: e.cwd_name.clone(), label, prompt: None, window: None, tasks: Default::default(), pid, ancestors: e.origin.ancestor_pids.clone(), surface: None, on_target: true, elevated: e.origin.elevated };
             self.agents.insert(id.clone(), info);
             if process::started_at(pid) == Some(e.origin.agent_started_at) {
                 let (tx, id) = (self.tx.clone(), id.clone());
@@ -605,10 +619,25 @@ impl App {
             self.binds.push(PendingBind { agent: id.clone(), sent_at: e.sent_at_ms, within, deadline });
             self.settle_binds();
         }
+        if let Some(a) = self.agents.get_mut(&id) {
+            if e.kind == Kind::PromptSubmitted && !e.automatic {
+                a.tasks.clear();
+                a.prompt = e.title.clone();
+                a.window = None;
+                self.titled_at = now;
+            }
+            if let Some(t) = &e.tasks {
+                a.tasks.note(t, e.sent_at_ms);
+            }
+        }
+        self.sample_title();
         if e.kind == Kind::PromptSubmitted {
             self.last_prompt = self.last_prompt.max(e.sent_at_ms);
         }
-        self.dispatch(Event::Signal { agent: id, layer: Layer::Hooks, sent_at: e.sent_at_ms, signal: e.signal() });
+        match e.signal() {
+            Some(signal) => self.dispatch(Event::Signal { agent: id, layer: Layer::Hooks, sent_at: e.sent_at_ms, signal }),
+            None => self.dispatch(Event::Tick),
+        }
         self.check_monitors();
     }
 
@@ -791,6 +820,7 @@ impl App {
             return;
         }
         self.context(Place::Dev, Some(&s.view));
+        self.sample_title();
         if let Some((key, at)) = s.key {
             if key == Key::Enter
                 && let (Some(surface), Some(w)) = (s.view.focused(), WindowRef::from_hwnd(s.view.hwnd))
@@ -886,6 +916,7 @@ impl App {
     }
 
     fn poll(&mut self) {
+        self.sample_title();
         let at = self.now().saturating_sub(user_input::idle_ms());
         if at <= self.last_input + 30 {
             return;
@@ -1041,6 +1072,37 @@ impl App {
             self.set_monitor(m);
         }
         self.refresh_front();
+    }
+
+    /// En qué trabaja, si se sabe y el usuario quiere verlo. Solo para el HUD.
+    fn title(&self, id: &AgentId) -> Option<String> {
+        let a = self.agents.get(id).filter(|_| self.config.hud.task_titles)?;
+        a.window.clone().or_else(|| a.prompt.clone())
+    }
+
+    /// Al apagar la opción no queda nada guardado.
+    pub fn forget_titles(&mut self) {
+        for a in self.agents.values_mut() {
+            (a.prompt, a.window) = (None, None);
+        }
+    }
+
+    /// Lee el título de la ventana de delante para el agente que se ve en ella.
+    fn sample_title(&mut self) {
+        if !self.config.hud.task_titles || window::foreground() != self.front {
+            return;
+        }
+        let Some(id) = self.engine.active_agent() else { return };
+        let (front, now) = (self.front, self.now());
+        let Some(a) = self.agents.get_mut(&id) else { return };
+        let Some(surface) = a.surface.as_deref().filter(|s| surface::hwnd_of(s) == Some(front)) else { return };
+        // Sin panel propio, la ventana puede cambiar de conversación sin avisar: solo vale tras su prompt.
+        if !surface.contains('/') && now > self.titled_at + TITLE_MS {
+            return;
+        }
+        if let Some(t) = swap_adapters::title::from_window(&window::title(front), &a.project) {
+            a.window = Some(t);
+        }
     }
 
     fn label(&self, id: &AgentId) -> String {

@@ -274,7 +274,11 @@ Los hooks invocan un ejecutable pequeño y no un POST directo, porque el relé:
 - lee puerto y token en el momento, sin variables de entorno;
 - termina en silencio si SwapSkreen está cerrado.
 
-Reglas: máximo 200 ms, código de salida 0 siempre, **nunca** emite decisiones de permiso y nunca bloquea al agente. Descarta el prompt, la respuesta y los argumentos en memoria. Solo envía metadatos.
+Reglas: máximo 200 ms, código de salida 0 siempre, **nunca** emite decisiones de permiso y nunca bloquea al agente. Descarta la respuesta y los argumentos en memoria y envía metadatos. La única excepción es el resumen de la tarea (abajo).
+
+**Resumen de la tarea (Fase 4).** Con `hud.task_titles` activado, que es lo habitual, `UserPromptSubmit` incluye el nombre de la sesión o la primera línea del prompt, saneada y de 36 caracteres como máximo. No se envía si parece una clave o si el mensaje es automático. SwapSkreen lo guarda solo en memoria y solo lo muestra en el HUD: no está en registros, disco ni `/v1/state`. `runtime.json` indica al relé si está permitido; si no, el texto no sale de su proceso.
+
+**Progreso.** `TaskCreated` y `TaskCompleted` (Claude Code) y `update_plan` (Codex) se envían como identificadores o cantidades, sin el nombre de las tareas.
 
 El instalador hace copia de seguridad, muestra el diff, fusiona sin tocar otros hooks y sabe desinstalar únicamente los suyos.
 
@@ -360,7 +364,7 @@ Cabecera obligatoria: `Authorization: Bearer <token>`.
 
 `source`: `claude-code`, `codex` o `custom:<nombre>`.
 
-`kind`: `session_started`, `session_ended`, `prompt_submitted`, `permission_requested`, `question_asked`, `tool_finished`, `turn_completed`, `turn_failed`, `turn_interrupted`.
+`kind`: `session_started`, `session_ended`, `prompt_submitted`, `permission_requested`, `question_asked`, `tool_finished`, `turn_completed`, `turn_failed`, `turn_interrupted`, `task_changed`.
 
 Respuesta: `202 {"accepted": true}`. Errores: `400` formato, `401` token, `403` origen, `413` tamaño, `426` versión.
 
@@ -519,6 +523,7 @@ secondary_monitor = ""
 secondary_corner = "top-right"
 opacity = 95
 collapsed = false
+task_titles = true               # en qué trabaja cada agente
 x = 1.0                          # 0 izquierda, 1 derecha
 y = 1.0
 

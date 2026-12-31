@@ -68,6 +68,8 @@ function draw(app: App, all: Monitor[], map: HTMLElement, rest: HTMLElement): vo
               (v) => void app.save((c) => { c.hud.secondary_corner = v; })))),
     row("hud.collapsed", "Plegado", "Solo los puntos de estado.",
       check(hud.collapsed, (v) => void app.save((c) => { c.hud.collapsed = v; }))),
+    row("hud.task_titles", "Mostrar en qué trabaja cada agente", "Usa el título de su ventana o el principio de tu último mensaje, como mucho 36 letras. Se queda en la memoria de este equipo. Apagado, solo se ve la carpeta del proyecto.",
+      check(hud.task_titles, (v) => void app.save((c) => { c.hud.task_titles = v; }))),
     row("hud.opacity", "Opacidad", "", opacity(app)),
     h("p", { className: "dim" }, "El aviso antes de volver sale siempre en el monitor objetivo, porque es donde miras al jugar."),
   );

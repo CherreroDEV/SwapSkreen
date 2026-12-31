@@ -28,7 +28,10 @@ pub enum Action {
 #[derive(Clone, Debug, PartialEq)]
 pub struct AgentRow {
     pub id: AgentId,
+    /// Programa y proyecto.
     pub label: String,
+    /// En qué trabaja, si se sabe y el usuario quiere verlo.
+    pub title: Option<String>,
     pub state: AgentState,
     pub since: Ms,
     pub failed: bool,

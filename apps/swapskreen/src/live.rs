@@ -158,6 +158,12 @@ impl App {
             new.games.insert(0, self.config.games.remove(0));
         }
         self.config = new;
+        if let Err(e) = self.server.set_titles(self.config.hud.task_titles) {
+            log!("No se pudo avisar a los relés: {e}");
+        }
+        if !self.config.hud.task_titles {
+            self.forget_titles();
+        }
         let now = self.now();
         let effects = self.engine.apply_settings(now, self.config.automation.clone());
         self.carry_out(effects);

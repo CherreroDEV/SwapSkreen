@@ -1,6 +1,6 @@
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use swap_ipc::{Background, Kind};
+use swap_ipc::{Background, Kind, Tasks};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -33,6 +33,8 @@ pub struct Translated {
     pub fingerprint: Option<String>,
     pub tool_started_at: Option<u64>,
     pub background: Background,
+    pub tasks: Option<Tasks>,
+    pub automatic: bool,
     pub cwd_name: String,
 }
 
@@ -75,6 +77,7 @@ pub fn translate(source: Source, input: &Value, now: u64) -> Option<Translated> 
             }
             Kind::TurnCompleted
         }
+        "TaskCreated" | "TaskCompleted" => Kind::TaskChanged,
         "StopFailure" => Kind::TurnFailed,
         "Interrupt" => Kind::TurnInterrupted,
         _ => return None,
@@ -91,8 +94,31 @@ pub fn translate(source: Source, input: &Value, now: u64) -> Option<Translated> 
         fingerprint,
         tool_started_at,
         background,
+        tasks: tasks_of(event, input),
+        automatic: text("prompt").is_some_and(crate::title::is_automatic),
         cwd_name: text("cwd").and_then(|p| p.rsplit(['\\', '/']).find(|s| !s.is_empty())).unwrap_or("").to_owned(),
     })
+}
+
+/// Recuento de tareas, sin sus nombres. `update_plan` es de Codex; `TodoWrite`, de Claude Code antiguo.
+fn tasks_of(event: &str, input: &Value) -> Option<Tasks> {
+    let id = || input["task_id"].as_str().map(str::to_owned);
+    match event {
+        "TaskCreated" => id().map(Tasks::Created),
+        "TaskCompleted" => id().map(Tasks::Completed),
+        // El plan de un subagente no es el de la sesión.
+        "PostToolUse" if !input["agent_id"].is_string() => {
+            let steps = match input["tool_name"].as_str()? {
+                "update_plan" => &input["tool_input"]["plan"],
+                "TodoWrite" => &input["tool_input"]["todos"],
+                _ => return None,
+            }
+            .as_array()?;
+            let done = steps.iter().filter(|s| s["status"] == "completed").count();
+            Some(Tasks::Plan { done: done as u32, total: steps.len() as u32 })
+        }
+        _ => None,
+    }
 }
 
 fn waits_for_user(tool: &str) -> bool {
@@ -203,6 +229,18 @@ mod tests {
     fn counts_background_work() {
         let t = cc(json!({"hook_event_name":"Stop","background_tasks":[{"type":"subagent"},{"type":"shell"},{"type":"workflow"}]})).unwrap();
         assert_eq!(t.background, Background { agents: 2, shells: 1 });
+    }
+
+    #[test]
+    fn counts_tasks_without_their_names() {
+        let t = cc(json!({"hook_event_name":"TaskCreated","task_id":"1","task_subject":"secreto"})).unwrap();
+        assert_eq!((t.kind, t.tasks.clone()), (Kind::TaskChanged, Some(Tasks::Created("1".into()))));
+        assert!(!format!("{t:?}").contains("secreto"));
+        let plan = json!({"plan":[{"step":"a","status":"completed"},{"step":"b","status":"in_progress"},{"step":"c","status":"pending"}]});
+        let t = cc(json!({"hook_event_name":"PostToolUse","tool_name":"update_plan","tool_input":plan})).unwrap();
+        assert_eq!((t.kind, t.tasks), (Kind::ToolFinished, Some(Tasks::Plan { done: 1, total: 3 })));
+        let sub = cc(json!({"hook_event_name":"PostToolUse","agent_id":"x","tool_name":"update_plan","tool_input":plan})).unwrap();
+        assert_eq!(sub.tasks, None);
     }
 
     #[test]

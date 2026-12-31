@@ -13,6 +13,18 @@ pub enum Kind {
     TurnCompleted,
     TurnFailed,
     TurnInterrupted,
+    /// Solo cambia el recuento de tareas.
+    TaskChanged,
+}
+
+/// Progreso contable. Los identificadores no dicen de qué trata la tarea.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tasks {
+    Created(String),
+    Completed(String),
+    /// El plan entero: hechas y totales.
+    Plan { done: u32, total: u32 },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,6 +63,14 @@ pub struct WireEvent {
     pub tool_started_at_ms: Option<u64>,
     #[serde(default)]
     pub background: Background,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tasks: Option<Tasks>,
+    /// Resumen de la tarea, hasta 36 caracteres. Solo se envía si el usuario lo permite.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// El prompt no lo ha escrito el usuario.
+    #[serde(default)]
+    pub automatic: bool,
     #[serde(default)]
     pub cwd_name: String,
     #[serde(default)]
@@ -62,9 +82,10 @@ impl WireEvent {
         AgentId(format!("{}:{}", self.source, self.session_id))
     }
 
-    pub fn signal(&self) -> Signal {
+    /// `None`: no afecta al estado del agente.
+    pub fn signal(&self) -> Option<Signal> {
         let request = self.request_fingerprint.clone();
-        match self.kind {
+        Some(match self.kind {
             Kind::SessionStarted => Signal::SessionStarted,
             Kind::SessionEnded => Signal::SessionEnded,
             Kind::PromptSubmitted => Signal::PromptSubmitted,
@@ -73,7 +94,8 @@ impl WireEvent {
             Kind::TurnCompleted => Signal::TurnCompleted { background_agents: self.background.agents },
             Kind::TurnFailed => Signal::TurnFailed,
             Kind::TurnInterrupted => Signal::Interrupted,
-        }
+            Kind::TaskChanged => return None,
+        })
     }
 }
 
@@ -83,4 +105,7 @@ pub struct Runtime {
     pub port: u16,
     pub pid: u32,
     pub token: String,
+    /// El usuario permite mostrar en qué trabaja cada agente. Sin esto, el relé no envía ningún resumen.
+    #[serde(default)]
+    pub titles: bool,
 }

@@ -139,7 +139,7 @@ fn scenario(dir: &Path, (app, term_pid): (u32, u32), target: Monitor, all: &[Mon
     sleep(ms(300));
     // Clic real en el botón de plegar.
     let (_, r) = t.hud().unwrap();
-    let k = r.width() as f32 / 316.0;
+    let k = r.width() as f32 / 340.0;
     click(r.right - (24.0 * k) as i32, r.top + (20.0 * k) as i32);
     let ok = t.until(1_500, |t| t.config().contains("collapsed = true"));
     t.check("el HUD responde al clic y recuerda que está plegado", ok);

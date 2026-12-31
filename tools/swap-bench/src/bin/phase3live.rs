@@ -134,7 +134,7 @@ fn scenario(bin: &Path, dir: &Path, target: &Monitor, other: &Monitor, game_pid:
     assert!(t.until(3_000, |t| t.hud().is_some()), "sin HUD");
 
     println!("1. HUD en cualquier monitor");
-    let grab = |r: monitor::Rect| (r.left + (233.0 * r.width() as f32 / 316.0) as i32, r.top + (20.0 * r.width() as f32 / 316.0) as i32);
+    let grab = |r: monitor::Rect| (r.left + (245.0 * r.width() as f32 / 340.0) as i32, r.top + (20.0 * r.width() as f32 / 340.0) as i32);
     let r = t.hud().unwrap().1;
     let from = grab(r);
     // Se suelta a pocos píxeles del borde izquierdo del otro monitor.

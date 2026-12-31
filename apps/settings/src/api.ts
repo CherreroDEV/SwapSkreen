@@ -18,7 +18,7 @@ export interface Config {
   hotkeys: Record<string, string>;
   hud: {
     monitor: string; in_game: string; secondary_monitor: string; secondary_corner: string;
-    opacity: number; collapsed: boolean; x: number; y: number;
+    opacity: number; collapsed: boolean; task_titles: boolean; x: number; y: number;
   };
   games: Game[];
   desktop_agents: { id: string; name: string; exe: string; enabled: boolean }[];

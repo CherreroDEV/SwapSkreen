@@ -5,6 +5,7 @@ mod hooks;
 mod launcher;
 mod live;
 mod log;
+mod tasks;
 mod view;
 mod workers;
 

@@ -78,11 +78,12 @@ const I_FOLDER: &str = "\u{E838}";
 const I_GEAR: &str = "\u{E713}";
 const I_INFO: &str = "\u{E946}";
 
-const W: f32 = 316.0;
+const W: f32 = 340.0;
 const PAD: f32 = 12.0;
 /// Más filas taparían la terminal; el resto se resume.
 const MAX_ROWS: usize = 6;
 /// Separación de las señales en la píldora.
+const ROW: f32 = 34.0;
 const STEP: f32 = 21.0;
 
 impl Scene {
@@ -327,15 +328,22 @@ fn full(h: &HudState, now: Ms, animate: bool) -> Scene {
         y += 28.0;
     }
     for a in h.agents.iter().take(MAX_ROWS) {
-        mark(&mut s, 20.0, y + 13.0, a, now, animate);
+        mark(&mut s, 20.0, y + 17.0, a, now, animate);
         let live = a.located && a.on_target;
-        s.text(bx(36.0, y, 146.0, 26.0), a.label.clone(), 13.0, if live { INK } else { DIM }, Font::Text, Align::Left);
-        let ink = if a.state == AgentState::WaitingApproval { AMBER } else { DIM };
-        s.text(bx(184.0, y, W - 184.0 - PAD, 26.0), status(a, now), 12.0, ink, Font::Text, Align::Right);
-        if a.located {
-            s.hits.push((bx(4.0, y, W - 8.0, 26.0), Action::GoTo(a.id.clone())));
+        let main = if live { INK } else { DIM };
+        match &a.title {
+            Some(t) => {
+                s.text(bx(36.0, y, 168.0, 20.0), t.clone(), 13.0, main, Font::Text, Align::Left);
+                s.text(bx(36.0, y + 17.0, 168.0, 16.0), a.label.clone(), 11.0, DIM, Font::Text, Align::Left);
+            }
+            None => s.text(bx(36.0, y, 168.0, ROW), a.label.clone(), 13.0, main, Font::Text, Align::Left),
         }
-        y += 28.0;
+        let ink = if a.state == AgentState::WaitingApproval { AMBER } else { DIM };
+        s.text(bx(206.0, y, W - 206.0 - PAD, ROW), status(a, now), 12.0, ink, Font::Text, Align::Right);
+        if a.located {
+            s.hits.push((bx(4.0, y, W - 8.0, ROW), Action::GoTo(a.id.clone())));
+        }
+        y += ROW + 2.0;
     }
     if h.agents.len() > MAX_ROWS {
         let rest = h.agents.len() - MAX_ROWS;
@@ -423,6 +431,7 @@ mod tests {
         AgentRow {
             id: AgentId(format!("claude-code:{n}")),
             label: format!("agente {n}"),
+            title: (n % 2 == 0).then(|| "una tarea de título bastante largo que no cabe".into()),
             state,
             since: 1_000,
             failed: false,
@@ -465,7 +474,7 @@ mod tests {
                     })) {
                         assert!(b.x >= 0.0 && b.y >= 0.0 && b.x + b.w <= s.w + 0.1 && b.y + b.h <= s.h + 0.1, "{n} {collapsed} {b:?} en {}x{}", s.w, s.h);
                     }
-                    assert!(s.h < 520.0);
+                    assert!(s.h < 560.0);
                 }
             }
         }

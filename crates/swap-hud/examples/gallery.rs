@@ -6,13 +6,13 @@ use swap_hud::{AgentRow, GameView, HudState, PhaseView, Recent, paint::Painter};
 fn main() {
     let out = std::env::args().nth(1).expect("ruta del BMP");
     let agent = |label: &str, state, since| AgentRow {
-        id: AgentId(label.into()), label: label.into(), state, since, failed: false, stale: false, located: true, on_target: true, blocked: false, progress: None,
+        id: AgentId(label.into()), label: label.into(), title: None, state, since, failed: false, stale: false, located: true, on_target: true, blocked: false, progress: None,
     };
     let now = 600_000;
     let game = GameView { name: "Liftoff Micro Drones".into(), on_target: true, blocked: false, resume: true, frozen: false };
     let busy = vec![
-        agent("claude-code · SwapSkreen", Busy, now - 83_000),
-        agent("codex · backend", WaitingApproval, now - 12_000),
+        AgentRow { title: Some("Arreglar el inicio de sesión con Google".into()), ..agent("Claude · tienda-web", Busy, now - 83_000) },
+        AgentRow { title: Some("Migrar la base de datos".into()), ..agent("Codex · backend", WaitingApproval, now - 12_000) },
         agent("claude-code · un-proyecto-de-nombre-largo", DoneUnread, now),
         AgentRow { progress: Some((3, 7)), ..agent("codex · web", Busy, now - 45_000) },
         AgentRow { failed: true, ..agent("codex · api", DoneUnread, now) },
@@ -32,7 +32,7 @@ fn main() {
         scene::picker(&recent, Some(0)),
         scene::tray(TrayIcon::Active), scene::tray(TrayIcon::Paused), scene::tray(TrayIcon::Pending),
     ];
-    let (w, h) = (1400usize, 1400usize);
+    let (w, h) = (1400usize, 1600usize);
     let mut px = vec![0x60u8; w * h * 4];
     let mut p = Painter::new().unwrap();
     let (mut x, mut y, mut row) = (16, 16, 0);

@@ -1,7 +1,7 @@
 // Prueba del panel real contra un núcleo aislado: `node tools/panel-test/panel.mjs [carpeta de capturas]`
 // Maneja la ventana por el protocolo de depuración de WebView2. No toca tu configuración ni tus hooks.
 import { spawn, execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -60,6 +60,18 @@ if (other) {
 }
 await js("put('hud.opacity', '70')");
 check("opacidad", await until(() => config().includes("opacity = 70")));
+
+// El resumen de la tarea: ni en disco, ni en el registro, ni en el estado publicado.
+const runtime = () => JSON.parse(readFileSync(join(home, "runtime.json"), "utf8"));
+const api = (path, body) => fetch(`http://127.0.0.1:${runtime().port}${path}`, { method: body ? "POST" : "GET", headers: { Authorization: `Bearer ${runtime().token}` }, body: body && JSON.stringify(body) }).then((r) => r.text());
+await api("/v1/events", { v: 1, event_id: "t1", source: "claude-code", session_id: "s", kind: "prompt_submitted", sent_at_ms: Date.now(), cwd_name: "repo", title: "Arregla ZANAHORIA", tasks: null });
+await sleep(1500);
+const files = readdirSync(home, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && !f.parentPath.includes("webview")).map((f) => readFileSync(join(f.parentPath, f.name), "latin1"));
+const published = await api("/v1/state");
+check("el resumen no llega a disco, registro ni estado", published.includes("repo") && files.length >= 3 && ![...files, published].some((t) => t.includes("ZANAHORIA")));
+check("permitido por defecto", runtime().titles === true);
+await js("put('hud.task_titles', false)");
+check("al apagarlo se avisa a los relés al momento", await until(() => runtime().titles === false) && config().includes("task_titles = false"));
 
 await js("press('Flujo')");
 await js("put('automation.grace_ms', '1.5')");

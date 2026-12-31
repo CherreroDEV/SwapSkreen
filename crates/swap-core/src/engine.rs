@@ -530,7 +530,8 @@ impl Engine {
         self.agents.iter_mut().find(|a| a.id == *id)
     }
 
-    fn active_agent(&self) -> Option<AgentId> {
+    /// Agente que el usuario tiene delante.
+    pub fn active_agent(&self) -> Option<AgentId> {
         self.shown_on(self.focused.as_ref()?).map(|a| a.id.clone())
     }
 

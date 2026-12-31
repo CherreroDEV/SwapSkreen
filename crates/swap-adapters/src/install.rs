@@ -151,6 +151,8 @@ fn entries(source: Source, relay: &Path) -> Result<Vec<(&'static str, Value)>, S
             ("Stop", None, false),
             ("StopFailure", None, false),
             ("Interrupt", None, false),
+            ("TaskCreated", None, false),
+            ("TaskCompleted", None, false),
         ],
         Source::Codex => &[
             ("SessionStart", None, false),
@@ -204,7 +206,7 @@ mod tests {
         assert_eq!(v.as_object().unwrap().keys().collect::<Vec<_>>(), ["theme", "hooks", "model"]);
         assert_eq!(v["hooks"]["Stop"][0]["hooks"][0]["command"], "mio.exe");
         assert_eq!(v["hooks"]["Stop"][1]["hooks"][0]["command"], EXE);
-        assert_eq!(v["hooks"].as_object().unwrap().len(), 11);
+        assert_eq!(v["hooks"].as_object().unwrap().len(), 13);
         // Desinstalar devuelve exactamente el original.
         assert_eq!(edit(Source::Claude, Some(&after), None).unwrap(), before);
     }

@@ -75,7 +75,9 @@ La configuración está en `%USERPROFILE%\.swapskreen\config.toml`.
 
 - **Administrador.** Windows no deja que un programa normal controle ventanas de administrador. El HUD lo avisa. Lo mejor es usar un perfil de terminal sin elevar.
 - **Anti-cheat.** Las teclas que envía SwapSkreen son sintéticas, y un anti-cheat puede ignorarlas o penalizarlas. La opción de congelar el proceso del juego viene desactivada: **no la uses en juegos online ni con anti-cheat**.
-- **Privacidad.** Los hooks solo envían metadatos a `127.0.0.1`: estado, carpeta del proyecto y procesos. Nunca tus prompts, las respuestas ni los argumentos.
+- **Privacidad.** Todo se queda en tu equipo. Los hooks envían a `127.0.0.1` el estado, la carpeta del proyecto, los procesos y cuántas tareas hay hechas. Nunca las respuestas ni los argumentos.
+  - Para mostrar en qué trabaja cada agente, también envían **el principio de tu mensaje, como mucho 36 letras**, o el nombre de la sesión. SwapSkreen lo guarda solo en memoria: no lo escribe en disco ni en el registro, y descarta lo que parezca una clave.
+  - Si lo apagas en **Ajustes → Monitores y HUD**, ninguna parte del mensaje sale del hook.
 
 ## Estructura
 

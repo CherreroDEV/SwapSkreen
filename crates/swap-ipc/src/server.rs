@@ -93,7 +93,7 @@ impl Server {
             .or_else(|_| tiny_http::Server::http((Ipv4Addr::LOCALHOST, 0)))
             .map_err(std::io::Error::other)?;
         let port = http.server_addr().to_ip().expect("TCP").port();
-        let runtime = Runtime { port, pid: std::process::id(), token: random_hex(32) };
+        let runtime = Runtime { port, pid: std::process::id(), token: random_hex(32), titles: false };
         let runtime_file = home.join("runtime.json");
         swap_config::write_atomic(&runtime_file, &serde_json::to_string(&runtime)?)?;
         let shared = Arc::new(Shared {
@@ -112,6 +112,18 @@ impl Server {
             }
         });
         Ok(Server { http, thread: Some(thread), runtime_file, runtime })
+    }
+}
+
+impl Server {
+    /// Indica a los relés si pueden enviar resúmenes de tarea.
+    pub fn set_titles(&mut self, on: bool) -> std::io::Result<()> {
+        if self.runtime.titles != on {
+            let next = Runtime { titles: on, ..self.runtime.clone() };
+            swap_config::write_atomic(&self.runtime_file, &serde_json::to_string(&next)?)?;
+            self.runtime = next;
+        }
+        Ok(())
     }
 }
 

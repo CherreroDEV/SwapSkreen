@@ -26,6 +26,11 @@ impl Client {
             .ok_or(ClientError::NotRunning)
     }
 
+    /// Si SwapSkreen quiere resúmenes de tarea.
+    pub fn wants_titles(&self) -> bool {
+        self.runtime.titles
+    }
+
     pub fn post(&self, path: &str, body: &str) -> Result<String, ClientError> {
         self.send("POST", path, body)
     }

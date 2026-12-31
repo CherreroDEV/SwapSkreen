@@ -3,7 +3,7 @@
 //! Sale siempre con código 0 y sin escribir nada: nunca decide un permiso ni frena al agente.
 use std::io::Read;
 use std::time::Duration;
-use swap_adapters::{Source, translate};
+use swap_adapters::{Source, title, translate};
 use swap_ipc::{Client, Origin, WireEvent, random_hex};
 use swap_win32::process;
 
@@ -59,6 +59,10 @@ fn relay() -> Option<()> {
         request_fingerprint: t.fingerprint,
         tool_started_at_ms: t.tool_started_at,
         background: t.background,
+        tasks: t.tasks,
+        // Con la opción apagada, ni una letra del prompt sale de este proceso.
+        title: if client.wants_titles() { title::from_prompt(&input) } else { None },
+        automatic: t.automatic,
         cwd_name: t.cwd_name,
         origin: Origin {
             agent_pid,
