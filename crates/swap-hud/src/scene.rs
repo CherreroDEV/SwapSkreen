@@ -41,6 +41,8 @@ pub enum Font {
 pub enum Item {
     Rect { at: Box2, radius: f32, color: Color },
     Dot { x: f32, y: f32, r: f32, color: Color, hollow: bool },
+    /// Grados desde arriba, en el sentido del reloj.
+    Arc { x: f32, y: f32, r: f32, width: f32, start: f32, sweep: f32, color: Color },
     Text { at: Box2, text: String, size: f32, color: Color, font: Font, align: Align, wrap: bool },
 }
 
@@ -80,6 +82,8 @@ const W: f32 = 316.0;
 const PAD: f32 = 12.0;
 /// Más filas taparían la terminal; el resto se resume.
 const MAX_ROWS: usize = 6;
+/// Separación de las señales en la píldora.
+const STEP: f32 = 21.0;
 
 impl Scene {
     pub fn hit(&self, x: f32, y: f32) -> Option<usize> {
@@ -147,23 +151,58 @@ fn status(a: &AgentRow, now: Ms) -> String {
         (_, false) => "otro monitor",
         _ => word,
     };
-    if timed(a.state) { format!("{word} {}", clock(now.saturating_sub(a.since))).trim().into() } else { word.into() }
+    let word = match (a.state, a.share(), a.progress) {
+        (AgentState::Busy, Some(_), Some((done, total))) if word.is_empty() => format!("{}/{total}", done.min(total)),
+        _ => word.into(),
+    };
+    if timed(a.state) { format!("{word} {}", clock(now.saturating_sub(a.since))).trim().into() } else { word }
 }
 
-/// `pulse` alterna para que un permiso pendiente llame la atención.
-fn dot(s: &mut Scene, x: f32, y: f32, a: &AgentRow, pulse: bool) {
+const MARK: f32 = 7.0;
+
+fn faded(c: Color, alpha: u32) -> Color {
+    (c & 0x00FF_FFFF) | alpha << 24
+}
+
+/// Señal de estado. Cada uno tiene forma propia, no solo color: se distinguen también sin verlo.
+fn mark(s: &mut Scene, x: f32, y: f32, a: &AgentRow, now: Ms, animate: bool) {
     let c = color(a);
-    if a.state == AgentState::WaitingApproval && pulse {
-        s.items.push(Item::Dot { x, y, r: 8.0, color: (c & 0x00FF_FFFF) | 0x5500_0000, hollow: false });
+    let arc = |start, sweep, color| Item::Arc { x, y, r: MARK - 1.0, width: 2.4, start, sweep, color };
+    let sign = |s: &mut Scene, glyph: &str, font, size| {
+        s.items.push(Item::Dot { x, y, r: MARK, color: c, hollow: false });
+        s.text(bx(x - MARK, y - MARK, 2.0 * MARK, 2.0 * MARK), glyph, size, BG, font, Align::Center);
+    };
+    match a.state {
+        AgentState::Idle => s.items.push(Item::Dot { x, y, r: 4.0, color: c, hollow: false }),
+        // Sin confirmar o sin señal: anillo quieto.
+        AgentState::BusyProvisional => s.items.push(arc(0.0, 360.0, c)),
+        AgentState::Busy if a.stale => s.items.push(arc(0.0, 360.0, c)),
+        AgentState::Busy => {
+            s.items.push(arc(0.0, 360.0, faded(c, 0x38)));
+            match a.share() {
+                Some(done) => s.items.push(arc(0.0, 360.0 * done, c)),
+                None => {
+                    let turn = if animate { (now % 1_000) as f32 * 0.36 } else { 0.0 };
+                    s.items.push(arc(turn, 100.0, c));
+                }
+            }
+        }
+        AgentState::WaitingApproval => {
+            // Un latido suave cada 1,2 s.
+            let beat = if animate { 0.5 - 0.5 * ((now % 1_200) as f32 / 1_200.0 * std::f32::consts::TAU).cos() } else { 0.6 };
+            s.items.push(Item::Dot { x, y, r: MARK + 3.0 * beat, color: faded(c, 0x60), hollow: false });
+            sign(s, "!", Font::Bold, 11.0);
+        }
+        AgentState::DoneUnread if a.failed => sign(s, I_CLOSE, Font::Icon, 7.0),
+        AgentState::DoneUnread => sign(s, I_CHECK, Font::Icon, 9.0),
     }
-    s.items.push(Item::Dot { x, y, r: 5.0, color: c, hollow: a.state == AgentState::BusyProvisional });
 }
 
-pub fn hud(h: &HudState, now: Ms, pulse: bool) -> Scene {
+pub fn hud(h: &HudState, now: Ms, animate: bool) -> Scene {
     match &h.phase {
         PhaseView::Prewarn { who, asks, until, total, keys } => prewarn(who, *asks, now, *until, *total, keys),
-        _ if h.collapsed => pill(h, now, pulse),
-        _ => full(h, now, pulse),
+        _ if h.collapsed => pill(h, now, animate),
+        _ => full(h, now, animate),
     }
 }
 
@@ -191,11 +230,11 @@ fn grace(s: &mut Scene, y: f32, now: Ms, until: Ms, total: Ms) -> f32 {
     y + 50.0
 }
 
-fn pill(h: &HudState, now: Ms, pulse: bool) -> Scene {
+fn pill(h: &HudState, now: Ms, animate: bool) -> Scene {
     let shown = h.agents.len().min(MAX_ROWS);
     let warn = h.admin_warning().is_some();
     let waiting = h.finished() + h.asking();
-    let mut w = 38.0 + 18.0 * shown.max(1) as f32 + 30.0;
+    let mut w = 40.0 + STEP * shown.max(1) as f32 + 30.0;
     w += if warn { 22.0 } else { 0.0 } + if waiting > 0 { 24.0 } else { 0.0 };
     let in_grace = matches!(h.phase, PhaseView::Grace { .. });
     let mut s = Scene { w: if in_grace { w.max(220.0) } else { w }, ..Scene::default() };
@@ -203,9 +242,9 @@ fn pill(h: &HudState, now: Ms, pulse: bool) -> Scene {
     s.icon(bx(6.0, 4.0, 28.0, 28.0), glyph, 13.0, c, Some(Action::ToggleEnabled));
     let mut x = 44.0;
     for a in &h.agents[..shown] {
-        dot(&mut s, x, 18.0, a, pulse);
+        mark(&mut s, x, 18.0, a, now, animate);
         s.hits.push((bx(x - 9.0, 6.0, 18.0, 24.0), Action::GoTo(a.id.clone())));
-        x += 18.0;
+        x += STEP;
     }
     if shown == 0 {
         s.items.push(Item::Dot { x, y: 18.0, r: 3.0, color: LINE, hollow: false });
@@ -226,7 +265,7 @@ fn pill(h: &HudState, now: Ms, pulse: bool) -> Scene {
     s.finish(y)
 }
 
-fn full(h: &HudState, now: Ms, pulse: bool) -> Scene {
+fn full(h: &HudState, now: Ms, animate: bool) -> Scene {
     let mut s = Scene { w: W, ..Scene::default() };
     let (glyph, c, word) = if h.enabled { (I_PLAY, GREEN, "Activo") } else { (I_PAUSE, GREY, "En pausa") };
     s.icon(bx(8.0, 7.0, 26.0, 26.0), glyph, 13.0, c, None);
@@ -288,7 +327,7 @@ fn full(h: &HudState, now: Ms, pulse: bool) -> Scene {
         y += 28.0;
     }
     for a in h.agents.iter().take(MAX_ROWS) {
-        dot(&mut s, 20.0, y + 13.0, a, pulse);
+        mark(&mut s, 20.0, y + 13.0, a, now, animate);
         let live = a.located && a.on_target;
         s.text(bx(36.0, y, 146.0, 26.0), a.label.clone(), 13.0, if live { INK } else { DIM }, Font::Text, Align::Left);
         let ink = if a.state == AgentState::WaitingApproval { AMBER } else { DIM };
@@ -391,6 +430,7 @@ mod tests {
             located: true,
             on_target: true,
             blocked: false,
+            progress: None,
         }
     }
 
@@ -419,9 +459,9 @@ mod tests {
                         game: Some(g), collapsed, phase, notice: Some("aviso".into()), ..HudState::default()
                     };
                     let s = hud(&h, 0, false);
-                    for b in s.hits.iter().map(|h| h.0).chain(s.items.iter().filter_map(|i| match i {
-                        Item::Rect { at, .. } | Item::Text { at, .. } => Some(*at),
-                        _ => None,
+                    for b in s.hits.iter().map(|h| h.0).chain(s.items.iter().map(|i| match i {
+                        Item::Rect { at, .. } | Item::Text { at, .. } => *at,
+                        Item::Dot { x, y, r, .. } | Item::Arc { x, y, r, .. } => bx(x - r, y - r, 2.0 * r, 2.0 * r),
                     })) {
                         assert!(b.x >= 0.0 && b.y >= 0.0 && b.x + b.w <= s.w + 0.1 && b.y + b.h <= s.h + 0.1, "{n} {collapsed} {b:?} en {}x{}", s.w, s.h);
                     }
@@ -462,14 +502,52 @@ mod tests {
     }
 
     #[test]
-    fn redraws_only_when_something_moves() {
+    fn animates_only_while_someone_works_or_waits() {
         let with = |s| HudState { agents: vec![agent(1, s)], ..HudState::default() };
-        assert_eq!(HudState::default().refresh_ms(), None);
-        assert_eq!(with(AgentState::Idle).refresh_ms(), None);
-        assert_eq!(with(AgentState::DoneUnread).refresh_ms(), None);
-        assert_eq!(with(AgentState::Busy).refresh_ms(), Some(1_000));
-        assert_eq!(HudState { collapsed: true, ..with(AgentState::Busy) }.refresh_ms(), None);
-        assert_eq!(with(AgentState::WaitingApproval).refresh_ms(), Some(500));
+        for still in [AgentState::Idle, AgentState::DoneUnread] {
+            assert_eq!(with(still).refresh_ms(true), None, "{still:?}");
+        }
+        assert_eq!(HudState::default().refresh_ms(true), None);
+        for moving in [AgentState::Busy, AgentState::WaitingApproval] {
+            assert_eq!(with(moving).refresh_ms(true), Some(FRAME_MS));
+            assert_eq!(with(moving).refresh_ms(false), Some(1_000), "solo el cronómetro");
+            assert_eq!(HudState { collapsed: true, ..with(moving) }.refresh_ms(false), None);
+        }
+        // Sin confirmar, sin señal o con progreso contable no gira nada.
+        assert_eq!(with(AgentState::BusyProvisional).refresh_ms(true), Some(1_000));
+        let mut h = with(AgentState::Busy);
+        h.agents[0].stale = true;
+        assert_eq!(h.refresh_ms(true), Some(1_000));
+        h.agents[0].stale = false;
+        h.agents[0].progress = Some((1, 4));
+        assert_eq!(h.refresh_ms(true), Some(1_000));
+    }
+
+    #[test]
+    fn ring_fills_with_real_progress_only() {
+        let arcs = |a: AgentRow, now| -> Vec<(f32, f32)> {
+            let s = hud(&HudState { agents: vec![a], ..HudState::default() }, now, true);
+            s.items.iter().filter_map(|i| if let Item::Arc { start, sweep, .. } = i { Some((*start, *sweep)) } else { None }).collect()
+        };
+        let with = |progress| AgentRow { progress, ..agent(1, AgentState::Busy) };
+        assert_eq!(arcs(with(Some((1, 4))), 0)[1], (0.0, 90.0));
+        assert_eq!(arcs(with(Some((9, 4))), 0)[1], (0.0, 360.0), "nunca más del 100 %");
+        assert_eq!(arcs(with(Some((0, 1))), 250)[1], (90.0, 100.0), "una sola tarea: gira");
+        assert_ne!(arcs(with(None), 0)[1], arcs(with(None), 500)[1]);
+        let s = hud(&HudState { agents: vec![with(Some((3, 7)))], ..HudState::default() }, 61_000, true);
+        assert!(texts(&s).contains("3/7 1:00"));
+    }
+
+    #[test]
+    fn each_state_has_its_own_shape() {
+        let look = |state| {
+            let s = hud(&HudState { agents: vec![agent(1, state)], collapsed: true, ..HudState::default() }, 0, true);
+            (texts(&s).contains(I_CHECK), texts(&s).contains('!'), s.items.iter().any(|i| matches!(i, Item::Arc { .. })))
+        };
+        assert_eq!(look(AgentState::DoneUnread), (true, false, false));
+        assert_eq!(look(AgentState::WaitingApproval), (false, true, false));
+        assert_eq!(look(AgentState::Busy), (false, false, true));
+        assert_eq!(look(AgentState::Idle), (false, false, false));
     }
 
     #[test]

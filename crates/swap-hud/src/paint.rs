@@ -10,7 +10,9 @@ use windows::Win32::UI::WindowsAndMessaging::{CreateIconIndirect, HICON, ICONINF
 use windows::core::{Result, w};
 
 pub struct Painter {
+    factory: ID2D1Factory,
     target: ID2D1DCRenderTarget,
+    round: ID2D1StrokeStyle,
     write: IDWriteFactory,
     formats: Vec<((u32, Font, Align, bool), IDWriteTextFormat)>,
 }
@@ -81,7 +83,16 @@ impl Painter {
                 pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
                 ..Default::default()
             })?;
-            Ok(Painter { target, write: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?, formats: Vec::new() })
+            let round = factory.CreateStrokeStyle(
+                &D2D1_STROKE_STYLE_PROPERTIES {
+                    startCap: D2D1_CAP_STYLE_ROUND,
+                    endCap: D2D1_CAP_STYLE_ROUND,
+                    miterLimit: 1.0,
+                    ..Default::default()
+                },
+                None,
+            )?;
+            Ok(Painter { factory, target, round, write: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?, formats: Vec::new() })
         }
     }
 
@@ -145,6 +156,34 @@ impl Painter {
                         t.DrawEllipse(&e, &brush, 2.0, None);
                     } else {
                         t.FillEllipse(&e, &brush);
+                    }
+                }
+                Item::Arc { x, y, r, width, start, sweep, color } => {
+                    let brush = t.CreateSolidColorBrush(&rgba(*color), None)?;
+                    if *sweep >= 360.0 {
+                        let mut e = D2D1_ELLIPSE { radiusX: *r, radiusY: *r, ..Default::default() };
+                        (e.point.x, e.point.y) = (*x, *y);
+                        t.DrawEllipse(&e, &brush, *width, None);
+                    } else if *sweep > 0.0 {
+                        let at = |degrees: f32| {
+                            let (sin, cos) = degrees.to_radians().sin_cos();
+                            let mut p = D2D1_ELLIPSE::default().point;
+                            (p.x, p.y) = (x + r * sin, y - r * cos);
+                            p
+                        };
+                        let path = self.factory.CreatePathGeometry()?;
+                        let sink = path.Open()?;
+                        sink.BeginFigure(at(*start), D2D1_FIGURE_BEGIN_HOLLOW);
+                        sink.AddArc(&D2D1_ARC_SEGMENT {
+                            point: at(start + sweep),
+                            size: D2D_SIZE_F { width: *r, height: *r },
+                            rotationAngle: 0.0,
+                            sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                            arcSize: if *sweep > 180.0 { D2D1_ARC_SIZE_LARGE } else { D2D1_ARC_SIZE_SMALL },
+                        });
+                        sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                        sink.Close()?;
+                        t.DrawGeometry(&path, &brush, *width, &self.round);
                     }
                 }
                 Item::Text { at, text, size, color, font, align, wrap } => {

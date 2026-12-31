@@ -1,6 +1,6 @@
 # Fase 4: apps de escritorio, mejoras del HUD y empaquetado. Plan
 
-Estado: **pendiente de aprobación**
+Estado: **aprobado**
 
 **Objetivo:** seguir a ChatGPT y Claude Desktop (Chat) sin hooks, mostrar en qué trabaja cada agente y dejar SwapSkreen listo para instalar.
 
@@ -40,7 +40,7 @@ Estado: **pendiente de aprobación**
 
 Un commit y `push` por bloque verificado, en `fase-4-uia-pulido`.
 
-- [ ] **1. HUD: ruedecita, anillo, tick y aviso.** Pruebas de cuándo se anima y cuándo se para; CPU con un agente trabajando y en reposo.
+- [x] **1. HUD: ruedecita, anillo, tick y aviso.** Pruebas de cuándo se anima y cuándo se para; CPU con un agente trabajando y en reposo.
 - [ ] **2. Títulos y progreso.** `swap-hook`, `swap-adapters`, `swap-core`, `swap-hud`, opción en el panel. Pruebas: el texto no aparece en registros, disco ni `/v1/state`; con la opción apagada no sale del relé.
 - [ ] **3. Ensayo de apps tapadas** en Claude Desktop y ChatGPT Desktop. Decide el diseño de 4 y 5.
 - [ ] **4. Claude Desktop, Chat.** Deduplicación estricta con Code.

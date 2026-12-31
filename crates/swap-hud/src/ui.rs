@@ -16,7 +16,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{Result, w};
+use windows::core::{BOOL, Result, w};
 
 const WM_VIEW: u32 = WM_APP + 21;
 const WM_PICK: u32 = WM_APP + 22;
@@ -140,6 +140,7 @@ struct State {
     inbox: Arc<Mutex<Inbox>>,
     emit: Box<dyn Fn(UiEvent)>,
     taskbar_created: u32,
+    animate: bool,
 }
 
 thread_local! {
@@ -168,6 +169,15 @@ fn scale_of(area: &Rect) -> f32 {
         let _ = GetDpiForMonitor(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &mut x, &mut y);
     }
     x as f32 / 96.0
+}
+
+/// Preferencia de Windows: Accesibilidad → Efectos visuales → Efectos de animación.
+fn animations_on() -> bool {
+    let mut on = BOOL(1);
+    unsafe {
+        let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut on as *mut _ as *mut _), Default::default());
+    }
+    on.as_bool()
 }
 
 fn cursor() -> POINT {
@@ -263,6 +273,7 @@ impl State {
             inbox,
             emit,
             taskbar_created,
+            animate: animations_on(),
         })
     }
 
@@ -297,7 +308,7 @@ impl State {
             return self.set_tick(None);
         };
         let now = self.now();
-        self.hud.scene = scene::hud(&self.view.hud, now, now / 500 % 2 == 0);
+        self.hud.scene = scene::hud(&self.view.hud, now, self.animate);
         self.hud.scale = scale_of(&area);
         let (w, h) = self.hud.size();
         // Mientras se arrastra manda el ratón.
@@ -308,7 +319,7 @@ impl State {
         if let Err(e) = self.hud.show(&mut self.painter, if solid { 100 } else { self.view.opacity }) {
             eprintln!("no se pudo dibujar el HUD: {}", e.message());
         }
-        self.set_tick(self.view.hud.refresh_ms());
+        self.set_tick(self.view.hud.refresh_ms(self.animate));
     }
 
     fn set_tick(&mut self, every: Option<u32>) {
@@ -472,6 +483,12 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         WM_KEYDOWN if !on_hud => _ = with(|s| s.picker_key(wp.0 as u16)),
         WM_MOUSEACTIVATE if on_hud => return LRESULT(MA_NOACTIVATE as isize),
         WM_DISPLAYCHANGE | WM_DPICHANGED if on_hud => _ = with(State::redraw),
+        WM_SETTINGCHANGE if on_hud => {
+            with(|s| {
+                s.animate = animations_on();
+                s.redraw();
+            });
+        }
         WM_CLOSE if on_hud => unsafe { PostQuitMessage(0) },
         WM_CLOSE => _ = with(|s| s.picker.hide()),
         _ if on_hud && with(|s| s.taskbar_created) == Some(msg) => _ = with(|s| s.tray.show()),

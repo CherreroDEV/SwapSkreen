@@ -37,6 +37,8 @@ pub struct AgentRow {
     pub on_target: bool,
     /// Windows impide controlar su ventana.
     pub blocked: bool,
+    /// Tareas hechas y totales, si el agente las cuenta.
+    pub progress: Option<(u32, u32)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -102,12 +104,14 @@ impl HudState {
         self.agents.iter().filter(|a| a.state == AgentState::WaitingApproval).count()
     }
 
-    /// Cada cuánto hay que redibujar sin que cambie nada. `None`: nunca.
-    pub fn refresh_ms(&self) -> Option<u32> {
-        if self.phase != PhaseView::None {
+    /// Cada cuánto hay que redibujar sin que cambie nada. `None`: nunca, el HUD está quieto.
+    /// `animate`: Windows tiene activadas las animaciones.
+    pub fn refresh_ms(&self, animate: bool) -> Option<u32> {
+        let moving = self.agents.iter().any(|a| a.spins() || a.state == AgentState::WaitingApproval);
+        if animate && moving {
+            Some(FRAME_MS)
+        } else if self.phase != PhaseView::None {
             Some(100)
-        } else if self.asking() > 0 {
-            Some(500)
         } else if !self.collapsed && self.agents.iter().any(|a| timed(a.state)) {
             Some(1_000)
         } else {
@@ -122,6 +126,22 @@ impl HudState {
         }
         let a = self.agents.iter().find(|a| a.blocked)?;
         Some(format!("{} es de administrador: Windows impide volver a su ventana.", a.label))
+    }
+}
+
+/// 25 fotogramas por segundo.
+pub const FRAME_MS: u32 = 40;
+
+impl AgentRow {
+    /// Trabajo confirmado y sin total conocido. Sin señal reciente no se finge actividad.
+    pub fn spins(&self) -> bool {
+        self.state == AgentState::Busy && !self.stale && self.share().is_none()
+    }
+
+    /// Parte hecha, de 0 a 1. Con una sola tarea el anillo no diría nada.
+    pub fn share(&self) -> Option<f32> {
+        let (done, total) = self.progress.filter(|p| p.1 >= 2)?;
+        Some(done.min(total) as f32 / total as f32)
     }
 }
 

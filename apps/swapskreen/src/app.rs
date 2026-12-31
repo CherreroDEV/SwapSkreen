@@ -525,7 +525,12 @@ impl App {
             _ => Moment::Working,
         };
         let target = self.monitors.iter().find(|m| m.device_id == self.monitor.device_id);
-        let placement = view::placement(&self.config.hud, moment, target, &self.monitors);
+        // Con Windows bloqueado nadie lo ve: sin esto seguiría animándose.
+        let placement = if s.locked {
+            Placement::Hidden
+        } else {
+            view::placement(&self.config.hud, moment, target, &self.monitors)
+        };
         let agents = s
             .agents
             .iter()
@@ -539,6 +544,7 @@ impl App {
                 located: a.located,
                 on_target: a.on_target,
                 blocked: !self.admin && self.agents.get(&a.id).is_some_and(|i| i.elevated),
+                progress: None,
             })
             .collect();
         let hud = HudState {
