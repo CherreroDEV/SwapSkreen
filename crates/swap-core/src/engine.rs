@@ -105,10 +105,15 @@ impl Engine {
         let now = self.now;
         match event {
             Event::Tick => {}
-            Event::Signal { agent, sent_at, signal } => self.signal(agent, sent_at, signal),
+            Event::Signal { agent, layer, sent_at, signal } => self.signal(agent, layer, sent_at, signal),
             Event::Bound { agent, surface } => {
                 if let Some(a) = self.find(&agent) {
                     a.surface = Some(surface);
+                }
+            }
+            Event::OnTarget { agent, yes } => {
+                if let Some(a) = self.find(&agent) {
+                    a.on_target = yes;
                 }
             }
             Event::Context { place, focused, visible } => self.context(place, focused, visible, out),
@@ -143,8 +148,12 @@ impl Engine {
                     self.suppressed = !(ok && expected);
                     self.intent = Intent::AfterQuiet;
                     self.last_dev_activity = now;
-                    if !ok && let Some(a) = self.find(&agent) {
-                        a.notified = true;
+                    if let Some(a) = self.find(&agent) {
+                        if ok {
+                            a.shown_at = now;
+                        } else {
+                            a.notified = true;
+                        }
                     }
                 }
                 other => self.phase = other,
@@ -153,15 +162,20 @@ impl Engine {
         }
     }
 
-    fn signal(&mut self, id: AgentId, sent_at: Ms, signal: Signal) {
+    fn signal(&mut self, id: AgentId, layer: Layer, sent_at: Ms, signal: Signal) {
         use AgentState::*;
         let now = self.now;
+        // Mientras una capa fiable siga la sesión, las demás no opinan.
+        if self.find(&id).is_some_and(|a| a.layer > layer) {
+            return;
+        }
         if signal == Signal::SessionEnded {
             self.agents.retain(|a| a.id != id);
             return;
         }
-        if self.find(&id).is_none() {
-            self.agents.push(Agent::new(id.clone(), now));
+        let new = self.find(&id).is_none();
+        if new {
+            self.agents.push(Agent::new(id.clone(), layer, now));
         }
         let had_pending = self.has_pending();
         let typing_on = self.typing_on.clone();
@@ -169,6 +183,7 @@ impl Engine {
         if sent_at < a.last_sent {
             return; // llegó tarde: ya se aplicó algo posterior
         }
+        a.layer = layer;
         a.last_sent = sent_at;
         a.last_event = now;
         let mut confirmed = false;
@@ -177,6 +192,7 @@ impl Engine {
             Signal::SessionEnded => unreachable!(),
             Signal::PromptSubmitted => {
                 a.set(Busy, now);
+                a.shown_at = now;
                 confirmed = true;
                 if a.surface.is_none() || a.surface == typing_on {
                     self.typing_until = 0;
@@ -206,6 +222,9 @@ impl Engine {
                         confirmed = true;
                     }
                 }
+                // Trabaja sin que se viera su prompt: ya estaba en marcha o se reanudó solo.
+                // Se refleja, pero no provoca un salto que nadie ha pedido.
+                Idle | DoneUnread if new || started_at.is_some_and(|t| t > a.since) => a.set(Busy, now),
                 _ => {}
             },
             Signal::TurnCompleted { background_agents: 0 } => a.set(DoneUnread, now),
@@ -231,8 +250,8 @@ impl Engine {
         self.place = place;
         self.focused = focused;
         self.visible = visible;
-        if let Some(a) = self.agents.iter().find(|a| a.surface.is_some() && a.surface == self.focused) {
-            self.last_active = Some(a.id.clone());
+        if let Some(id) = self.active_agent() {
+            self.last_active = Some(id);
         }
         if place != old_place {
             if place == Place::Game && self.phase != Phase::ToGame {
@@ -251,9 +270,8 @@ impl Engine {
     fn key(&mut self, kind: KeyKind) {
         let now = self.now;
         let focused = self.focused.clone();
-        if focused.is_some()
-            && let Some(a) = self.agents.iter_mut().find(|a| a.surface == focused)
-        {
+        let active = self.active_agent();
+        if let Some(a) = self.agents.iter_mut().find(|a| Some(&a.id) == active.as_ref()) {
             match a.state {
                 AgentState::DoneUnread => a.set(AgentState::Idle, now),
                 AgentState::WaitingApproval if kind != KeyKind::Other => {
@@ -489,8 +507,16 @@ impl Engine {
     }
 
     fn active_agent(&self) -> Option<AgentId> {
-        self.focused.as_ref()?;
-        self.agents.iter().find(|a| a.surface == self.focused).map(|a| a.id.clone())
+        self.shown_on(self.focused.as_ref()?).map(|a| a.id.clone())
+    }
+
+    /// Agente que se ve en una superficie. Una ventana de escritorio puede alojar varias
+    /// conversaciones: se supone visible la última con la que se trató, y si no se sabe, ninguna.
+    fn shown_on(&self, surface: &Surface) -> Option<&Agent> {
+        let mut here = self.agents.iter().filter(|a| a.surface.as_ref() == Some(surface));
+        let first = here.next()?;
+        let Some(second) = here.next() else { return Some(first) };
+        [first, second].into_iter().chain(here).filter(|a| a.shown_at > 0).max_by_key(|a| a.shown_at)
     }
 
     fn fallback_agent(&self) -> Option<AgentId> {
@@ -533,7 +559,9 @@ impl Engine {
         self.place == Place::Dev
             && !self.locked
             && a.state == AgentState::DoneUnread
-            && a.surface.as_ref().is_some_and(|s| self.visible.contains(s))
+            && a.surface.as_ref().is_some_and(|s| {
+                self.visible.contains(s) && self.shown_on(s).is_some_and(|shown| shown.id == a.id)
+            })
     }
 
     /// Suma el tiempo transcurrido desde el último evento, solo mientras el usuario seguía activo.
@@ -598,11 +626,13 @@ impl Engine {
                 .iter()
                 .map(|a| AgentView {
                     id: a.id.clone(),
+                    layer: a.layer,
                     state: a.state,
                     since: a.since,
                     composing: composing(a),
                     enabled: a.enabled,
                     located: a.surface.is_some(),
+                    on_target: a.on_target,
                     failed: a.failed,
                     stale: self.stale(a),
                 })

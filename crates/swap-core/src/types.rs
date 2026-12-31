@@ -13,6 +13,16 @@ pub struct AgentId(pub String);
 #[serde(transparent)]
 pub struct Surface(pub String);
 
+/// De dónde sale lo que se sabe de un agente, de menos a más fiable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Layer {
+    EnterVisual,
+    Uia,
+    Title,
+    Hooks,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
@@ -133,9 +143,11 @@ fn yes() -> bool {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
-    Signal { agent: AgentId, sent_at: Ms, signal: Signal },
+    Signal { agent: AgentId, layer: Layer, sent_at: Ms, signal: Signal },
     /// Se ha averiguado dónde vive un agente.
     Bound { agent: AgentId, surface: Surface },
+    /// Si la ventana del agente está en el monitor objetivo.
+    OnTarget { agent: AgentId, yes: bool },
     /// Qué hay delante y qué superficies se ven.
     Context { place: Place, focused: Option<Surface>, visible: Vec<Surface> },
     /// Tecla en la superficie enfocada. Sin modificadores sueltos.

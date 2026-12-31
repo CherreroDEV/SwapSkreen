@@ -1,5 +1,5 @@
 //! Bucle principal: convierte lo que ocurre en Windows en eventos del motor y ejecuta sus efectos.
-use crate::binder::{Enter, Enters};
+use crate::binder::{self, Enter, Enters};
 use crate::workers::{self, Job, Look, Seen, Switched};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use swap_config::{Config, Game, Pause};
-use swap_core::{AgentId, AgentState, Command, Effect, Engine, Event, KeyKind, Phase, Place, Signal, Snapshot, Surface};
+use swap_core::{AgentId, AgentState, Command, Effect, Engine, Event, KeyKind, Layer, Phase, Place, Signal, Snapshot, Surface};
 use swap_ipc::{Incoming, Kind, Server, StateBoard, WireEvent};
 use swap_win32::input::KeyCombo;
 use swap_win32::monitor::Monitor;
@@ -78,6 +78,7 @@ struct AgentInfo {
     pid: u32,
     ancestors: Vec<u32>,
     surface: Option<String>,
+    on_target: bool,
 }
 
 struct PendingBind {
@@ -173,6 +174,9 @@ pub fn run(home: PathBuf, mut config: Config, monitor: Monitor, game: Option<Str
         eprintln!("aviso: no se podrá detectar el bloqueo de Windows");
     }
     println!("SwapSkreen en marcha en 127.0.0.1:{}. Ctrl+C para salir.", server.runtime.port);
+    for d in app.config.desktop_agents.iter().filter(|d| d.enabled) {
+        println!("aviso: {} está activado, pero su detección llega en la Fase 4.", d.name);
+    }
     app.find_game();
     if app.game.is_none() {
         println!("Esperando a que se abra el juego.");
@@ -310,7 +314,7 @@ impl App {
                 println!("  Se ejecuta como administrador: Windows no dejará volver a su ventana. Usa un perfil sin elevar.");
             }
             let pid = e.origin.agent_pid;
-            let info = AgentInfo { label, pid, ancestors: e.origin.ancestor_pids.clone(), surface: None };
+            let info = AgentInfo { label, pid, ancestors: e.origin.ancestor_pids.clone(), surface: None, on_target: true };
             self.agents.insert(id.clone(), info);
             if process::started_at(pid) == Some(e.origin.agent_started_at) {
                 let (tx, id) = (self.tx.clone(), id.clone());
@@ -334,7 +338,8 @@ impl App {
         if e.kind == Kind::PromptSubmitted {
             self.last_prompt = self.last_prompt.max(e.sent_at_ms);
         }
-        self.dispatch(Event::Signal { agent: id, sent_at: e.sent_at_ms, signal: e.signal() });
+        self.dispatch(Event::Signal { agent: id, layer: Layer::Hooks, sent_at: e.sent_at_ms, signal: e.signal() });
+        self.check_monitors();
     }
 
     fn forget(&mut self, id: &AgentId) {
@@ -342,7 +347,7 @@ impl App {
             println!("Agente cerrado: {}", a.label);
         }
         self.binds.retain(|b| b.agent != *id);
-        self.dispatch(Event::Signal { agent: id.clone(), sent_at: u64::MAX, signal: Signal::SessionEnded });
+        self.dispatch(Event::Signal { agent: id.clone(), layer: Layer::Hooks, sent_at: u64::MAX, signal: Signal::SessionEnded });
     }
 
     /// Intenta localizar a los agentes pendientes; al agotar el plazo recurre a su árbol de procesos.
@@ -351,17 +356,19 @@ impl App {
             return;
         }
         let windows = window::list();
-        let owners: Vec<u32> = windows.iter().map(|w| w.window.pid).collect();
+        let owners: Vec<(u32, bool)> =
+            windows.iter().map(|w| (w.window.pid, w.exe.eq_ignore_ascii_case("explorer.exe"))).collect();
         let now = self.now();
         for b in std::mem::take(&mut self.binds) {
             let Some(info) = self.agents.get(&b.agent) else { continue };
-            if let Some(e) = self.enters.find(b.sent_at, b.within, &info.ancestors, &owners) {
+            let host = binder::host(&info.ancestors, &owners);
+            if let Some(e) = self.enters.find(b.sent_at, b.within, host) {
                 let surface = e.surface.clone();
                 self.bind(b.agent, surface);
             } else if now < b.deadline {
                 self.binds.push(b);
             } else if info.surface.is_none() {
-                let mut mine = windows.iter().filter(|w| info.ancestors.contains(&w.window.pid));
+                let mut mine = windows.iter().filter(|w| Some(w.window.pid) == host && !w.companion);
                 if let (Some(only), None) = (mine.next(), mine.next()) {
                     self.bind(b.agent, surface::of_window(only.window.hwnd));
                 } else {
@@ -383,13 +390,34 @@ impl App {
         if let Some(a) = self.agents.get_mut(&id) {
             a.surface = Some(surface.clone());
             self.dispatch(Event::Bound { agent: id, surface: Surface(surface) });
+            self.check_monitors();
+            // La ventana de delante puede haber pasado a ser de desarrollo.
+            self.refresh_front();
+        }
+    }
+
+    /// Un agente en el otro monitor se muestra, pero no provoca ningún cambio.
+    fn check_monitors(&mut self) {
+        let target = self.monitor.handle;
+        let mut changed = Vec::new();
+        for (id, a) in &mut self.agents {
+            let Some(hwnd) = a.surface.as_deref().and_then(surface::hwnd_of) else { continue };
+            let here = monitor::of_window(hwnd) == target;
+            if here != a.on_target {
+                a.on_target = here;
+                changed.push((id.clone(), here));
+            }
+        }
+        for (agent, yes) in changed {
+            self.dispatch(Event::OnTarget { agent, yes });
         }
     }
 
     // ---- Ventanas ----
 
     fn is_dev(&self, hwnd: isize) -> bool {
-        if monitor::of_window(hwnd) != self.monitor.handle {
+        // Las ventanitas flotantes no son un sitio de trabajo: ni se vuelve a ellas ni cuentan como dev.
+        if monitor::of_window(hwnd) != self.monitor.handle || window::is_companion(hwnd) {
             return false;
         }
         let hosts_agent = |a: &AgentInfo| a.surface.as_deref().and_then(surface::hwnd_of) == Some(hwnd);
@@ -411,6 +439,7 @@ impl App {
         }
         self.front = front;
         self.find_game();
+        self.check_monitors();
         if self.game.as_ref().is_some_and(|(g, _)| g.hwnd == front) {
             self.context(Place::Game, None);
         } else if self.is_dev(front) {
@@ -606,11 +635,17 @@ impl App {
         self.agents.get(id).map_or_else(|| id.0.clone(), |a| a.label.clone())
     }
 
+    /// Programa en cuya ventana vive: `WindowsTerminal.exe`, `claude.exe`…
+    fn host_app(&self, id: &AgentId) -> Option<String> {
+        window::exe(surface::hwnd_of(self.agents.get(id)?.surface.as_deref()?)?)
+    }
+
     fn publish(&mut self, snap: &Snapshot) {
         let mut v = serde_json::to_value(snap).expect("serializable");
         if let Some(list) = v["agents"].as_array_mut() {
             for (json, a) in list.iter_mut().zip(&snap.agents) {
                 json["label"] = self.label(&a.id).into();
+                json["app"] = self.host_app(&a.id).into();
             }
         }
         self.board.publish(v.to_string());
@@ -641,7 +676,11 @@ impl App {
                 AgentState::DoneUnread if a.failed => "ERROR, sin leer",
                 AgentState::DoneUnread => "LISTO, sin leer",
             };
-            let located = if a.located { "" } else { " (sin localizar)" };
+            let located = match (a.located, a.on_target) {
+                (false, _) => " (sin localizar)",
+                (_, false) => " (en otro monitor)",
+                _ => "",
+            };
             parts.push(format!("{}: {state}{located}", self.label(&a.id)));
         }
         if parts.is_empty() { "sin agentes".into() } else { parts.join(" | ") }

@@ -1,6 +1,7 @@
 //! Superficies: ventana, pestaña y panel, leídos por UI Automation.
 //!
-//! Formato: `w<hwnd>` o `w<hwnd>/<pestaña>/<panel>`, con los identificadores de UIA.
+//! Formato: `w<hwnd>`, `w<hwnd>/<pestaña>/<panel>` con los identificadores de UIA, o
+//! `w<hwnd>#<sección>` para las secciones de una aplicación de escritorio (Fase 4).
 use crate::monitor::Rect;
 use crate::{input, window};
 use std::sync::Mutex;
@@ -34,7 +35,7 @@ pub fn of_window(hwnd: isize) -> String {
 }
 
 pub fn hwnd_of(surface: &str) -> Option<isize> {
-    surface.strip_prefix('w')?.split('/').next()?.parse().ok()
+    surface.strip_prefix('w')?.split(['/', '#']).next()?.parse().ok()
 }
 
 impl View {
@@ -237,6 +238,7 @@ mod tests {
         let v = View { hwnd: 7, panes: vec![] };
         assert_eq!(v.focused().unwrap(), "w7");
         assert_eq!(hwnd_of("w7/a/b"), Some(7));
+        assert_eq!(hwnd_of("w7#chat"), Some(7));
         assert_eq!(hwnd_of("nada"), None);
     }
 }

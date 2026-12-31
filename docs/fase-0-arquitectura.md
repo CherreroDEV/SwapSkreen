@@ -284,10 +284,43 @@ El instalador hace copia de seguridad, muestra el diff, fusiona sin tocar otros 
 |---|---|---|
 | Windows Terminal | Hooks | Pestaña y panel |
 | Terminal integrada de VS Code | Hooks | Ventana |
-| Claude Desktop, pestaña Code | Hooks | Ventana; no la conversación concreta |
-| ChatGPT Desktop, chat de Claude, web | UIA, Fase 4 | Ventana, y pestaña del navegador si UIA la expone |
+| Claude Desktop, pestaña Code | Hooks [Comprobado con la app real] | Ventana; no la conversación concreta |
+| ChatGPT Desktop, parte Codex | Hooks **[A validar]**: la app incluye su propio `codex.exe` | Ventana |
+| Claude Desktop (Chat), ChatGPT Desktop (Chat), web | UIA, Fase 4 | Ventana, y pestaña del navegador si UIA la expone |
 
 Las sesiones no interactivas (`claude -p`, `codex exec`) y los subagentes no se registran.
+
+### 6.4 bis Aplicaciones de escritorio
+
+Son agentes como los demás: mismos estados, cola, modos y políticas. Cambia cómo se detectan y dónde viven.
+
+**Ventana.** Es la del **antepasado más cercano que tenga ventanas**. Los de más arriba solo lo lanzaron; el Explorador, por ejemplo, es padre de casi todo.
+
+**Varias conversaciones en una ventana.** Windows no dice cuál se ve. Se supone visible la última con la que trataste (tu último prompt, o a la que se te devolvió). Solo esa avanza su tiempo de lectura y recibe tus teclas; las demás se comportan como una pestaña oculta y siguen pendientes hasta marcarlas como leídas. Si no se sabe cuál es, no se atribuye a ninguna.
+
+**Permisos con el ratón.** Al pulsar "Permitir" no hay tecla ni estado provisional: el agente sigue en `WAITING_APPROVAL` hasta que el hook confirma.
+
+**Otro monitor.** Un agente fuera del monitor objetivo se muestra, pero no cuenta para saltar ni para volver. Al mover la ventana al objetivo empieza a contar.
+
+**Ventanas flotantes.** Una ventana siempre visible, de herramienta o que no se puede maximizar es una *companion window*. Nunca es destino de un regreso ni cuenta como zona de desarrollo.
+
+**Capas.** Cada agente recuerda la capa que lo sigue (`hooks` > `title` > `uia` > `enter_visual`). Una señal de capa inferior se ignora.
+
+#### Previsto para UIA (Fase 4)
+
+| Caso | Regla |
+|---|---|
+| ChatGPT Desktop: ventana principal y flotante del mismo proceso | Se observa solo la principal. Si preguntas en la flotante, no hay seguimiento, porque no es una sesión de trabajo |
+| Claude Desktop: Code y Chat en la misma ventana | Agentes distintos: `claude-code:<sesión>` por hooks y `desktop:claude-chat` por UIA. Superficies `w<hwnd>#code` y `w<hwnd>#chat` |
+| Pestaña Code visible | El adaptador UIA de Chat calla: su botón "Detener" pertenece a Code. Conserva el último estado de Chat, sin darlo por terminado |
+| No se reconoce la pestaña visible | UIA no emite nada. Es preferible perder un aviso a duplicarlo |
+| ChatGPT Desktop con hooks de Codex | Igual que Claude: la parte Codex por hooks y `desktop:chatgpt-chat` por UIA |
+
+Se configuran en `[[desktop_agents]]` y vienen desactivados hasta que exista el adaptador. La Fase 4 debe comprobar qué expone el árbol de accesibilidad de cada app, porque las basadas en Chromium pueden no activarlo por sí solas.
+
+#### Interfaz (Fase 3)
+
+`GET /v1/state` ya incluye por agente `label`, `app` (ejecutable de su ventana), `layer`, `located` y `on_target`. El gestor de agentes tendrá una sola lista, no una por tipo: icono de la app, estado, fuente de detección y avisos "en otro monitor" o "sin localizar". Las conversaciones de una misma ventana se agrupan.
 
 ### 6.5 Entrada del usuario
 
@@ -483,6 +516,14 @@ toggle_automation = "Ctrl+Alt+P"
 next_ready = "Ctrl+Alt+N"
 mark_read = "Ctrl+Alt+L"
 postpone_return = "Ctrl+Alt+Z"
+
+[[desktop_agents]]
+id = "chatgpt-chat"
+name = "ChatGPT Desktop (Chat)"
+exe = "ChatGPT.exe"
+section = "chat"
+detection = "uia"                # uia | enter_visual
+enabled = false                  # hasta la Fase 4
 
 [[games]]
 name = "Mi simulador"

@@ -32,6 +32,8 @@ pub struct WindowInfo {
     pub monitor: isize,
     pub rect: Rect,
     pub minimized: bool,
+    /// Ventanita flotante de una aplicación, no su ventana principal.
+    pub companion: bool,
     /// `None`: Windows no deja consultarlo.
     pub elevated: Option<bool>,
 }
@@ -71,6 +73,17 @@ pub fn is_minimized(hwnd: isize) -> bool {
 
 pub fn foreground() -> isize {
     unsafe { GetForegroundWindow().0 as isize }
+}
+
+/// Las ventanas rápidas flotan sobre las demás o no se pueden maximizar.
+pub fn is_companion(hwnd: isize) -> bool {
+    let h = HWND(hwnd as _);
+    let (style, ex) = unsafe { (GetWindowLongPtrW(h, GWL_STYLE) as u32, GetWindowLongPtrW(h, GWL_EXSTYLE) as u32) };
+    companion_style(style, ex)
+}
+
+fn companion_style(style: u32, ex: u32) -> bool {
+    ex & (WS_EX_TOPMOST.0 | WS_EX_TOOLWINDOW.0) != 0 || style & WS_MAXIMIZEBOX.0 == 0
 }
 
 fn is_cloaked(hwnd: HWND) -> bool {
@@ -117,6 +130,7 @@ pub fn describe(hwnd: isize) -> Option<WindowInfo> {
         monitor: monitor::of_window(hwnd),
         rect: rect(hwnd)?,
         minimized: is_minimized(hwnd),
+        companion: is_companion(hwnd),
         elevated: process::is_elevated(window.pid),
     })
 }
@@ -133,6 +147,14 @@ pub fn snapshot_outside(target: isize) -> Vec<(isize, Rect, bool)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tells_main_windows_from_companions() {
+        // Estilos reales de la ventana principal de Claude Desktop.
+        assert!(!companion_style(0x14C7_0000, 0x0028_0100));
+        assert!(companion_style(0x14C7_0000, 0x0028_0108)); // siempre encima
+        assert!(companion_style(0x9400_0000, 0x0008_0000)); // sin marco ni maximizar
+    }
 
     #[test]
     fn bogus_hwnd_has_no_reference() {

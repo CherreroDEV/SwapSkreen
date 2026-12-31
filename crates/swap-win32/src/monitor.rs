@@ -80,7 +80,16 @@ fn describe(handle: isize) -> Option<Monitor> {
 }
 
 /// Monitor que contiene la mayor parte de la ventana; 0 si no está en ninguno.
+/// Si está minimizada, el monitor en el que reaparecerá.
 pub fn of_window(hwnd: isize) -> isize {
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, IsIconic, WINDOWPLACEMENT};
+    let h = HWND(hwnd as _);
+    if unsafe { IsIconic(h) }.as_bool() {
+        let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+        if unsafe { GetWindowPlacement(h, &mut p) }.is_ok() {
+            return unsafe { MonitorFromRect(&p.rcNormalPosition, MONITOR_DEFAULTTONULL).0 as isize };
+        }
+    }
     unsafe { MonitorFromWindow(HWND(hwnd as _), MONITOR_DEFAULTTONULL).0 as isize }
 }
 

@@ -11,6 +11,29 @@ pub struct Config {
     pub automation: Settings,
     pub hotkeys: Hotkeys,
     pub games: Vec<Game>,
+    pub desktop_agents: Vec<DesktopAgent>,
+}
+
+/// Aplicación de escritorio sin hooks que se trata como un agente más.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DesktopAgent {
+    /// Identificador estable: `desktop:<id>`.
+    pub id: String,
+    pub name: String,
+    pub exe: String,
+    /// Parte de la aplicación que se vigila, si comparte ventana con otra que ya tiene hooks.
+    pub section: String,
+    pub detection: Detection,
+    pub enabled: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Detection {
+    #[default]
+    Uia,
+    EnterVisual,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -62,6 +85,36 @@ impl Default for Config {
             automation: Settings::default(),
             hotkeys: Hotkeys::default(),
             games: Vec::new(),
+            desktop_agents: vec![
+                DesktopAgent::chat("claude-chat", "Claude Desktop (Chat)", "claude.exe"),
+                DesktopAgent::chat("chatgpt-chat", "ChatGPT Desktop (Chat)", "ChatGPT.exe"),
+            ],
+        }
+    }
+}
+
+impl DesktopAgent {
+    fn chat(id: &str, name: &str, exe: &str) -> Self {
+        DesktopAgent {
+            id: id.into(),
+            name: name.into(),
+            exe: exe.into(),
+            section: "chat".into(),
+            detection: Detection::Uia,
+            enabled: false,
+        }
+    }
+}
+
+impl Default for DesktopAgent {
+    fn default() -> Self {
+        DesktopAgent {
+            id: String::new(),
+            name: String::new(),
+            exe: String::new(),
+            section: String::new(),
+            detection: Detection::Uia,
+            enabled: true,
         }
     }
 }
@@ -71,7 +124,7 @@ impl Default for General {
         General {
             target_monitor: String::new(),
             sound: true,
-            dev_apps: ["WindowsTerminal.exe", "Code.exe", "Cursor.exe"].map(String::from).to_vec(),
+            dev_apps: ["WindowsTerminal.exe", "Code.exe", "Cursor.exe", "claude.exe", "ChatGPT.exe"].map(String::from).to_vec(),
         }
     }
 }
@@ -132,6 +185,14 @@ impl Config {
         }
         if a.user_active_ms < 5_000 {
             return Err("user_active_ms debe ser 5000 o más".into());
+        }
+        for (i, d) in c.desktop_agents.iter().enumerate() {
+            if d.id.is_empty() || d.exe.is_empty() {
+                return Err("cada [[desktop_agents]] necesita id y exe".into());
+            }
+            if c.desktop_agents[..i].iter().any(|o| o.id == d.id) {
+                return Err(format!("id repetido en [[desktop_agents]]: {}", d.id));
+            }
         }
         Ok(c)
     }
@@ -194,6 +255,8 @@ mod tests {
             "[automation]\ngrace_ms = 100",
             "[automation]\nvisible_read_ms = 0",
             "version = 2",
+            "[[desktop_agents]]\nname = \"sin id\"",
+            "[[desktop_agents]]\nid=\"a\"\nexe=\"x\"\n[[desktop_agents]]\nid=\"a\"\nexe=\"y\"",
             "esto no es toml",
         ] {
             assert!(Config::parse(bad).is_err(), "{bad}");

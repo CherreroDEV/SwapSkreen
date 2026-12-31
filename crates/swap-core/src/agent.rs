@@ -15,12 +15,17 @@ pub enum AgentState {
 #[derive(Clone, Debug)]
 pub(crate) struct Agent {
     pub id: AgentId,
+    pub layer: Layer,
     pub state: AgentState,
     pub since: Ms,
     pub last_event: Ms,
     pub last_sent: Ms,
     pub surface: Option<Surface>,
     pub enabled: bool,
+    /// Fuera del monitor objetivo solo se informa de él: no mueve nada.
+    pub on_target: bool,
+    /// Última vez que se supo que era el que se veía en su ventana.
+    pub shown_at: Ms,
     pub failed: bool,
     /// Ya se avisó de este pendiente, o el usuario eligió ir al juego sabiéndolo.
     pub notified: bool,
@@ -32,15 +37,18 @@ pub(crate) struct Agent {
 }
 
 impl Agent {
-    pub fn new(id: AgentId, now: Ms) -> Self {
+    pub fn new(id: AgentId, layer: Layer, now: Ms) -> Self {
         Agent {
             id,
+            layer,
             state: AgentState::Idle,
             since: now,
             last_event: now,
             last_sent: 0,
             surface: None,
             enabled: true,
+            on_target: true,
+            shown_at: 0,
             failed: false,
             notified: false,
             read_ms: 0,
@@ -68,7 +76,7 @@ impl Agent {
 
     /// Sin superficie no hay adónde volver, así que no provoca cambios.
     pub fn takes_part(&self) -> bool {
-        self.enabled && self.surface.is_some()
+        self.enabled && self.on_target && self.surface.is_some()
     }
 
     pub fn is_pending(&self) -> bool {
@@ -94,11 +102,13 @@ impl Agent {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct AgentView {
     pub id: AgentId,
+    pub layer: Layer,
     pub state: AgentState,
     pub since: Ms,
     pub composing: bool,
     pub enabled: bool,
     pub located: bool,
+    pub on_target: bool,
     pub failed: bool,
     pub stale: bool,
 }

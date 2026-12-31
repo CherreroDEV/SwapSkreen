@@ -2,11 +2,18 @@
 
 Fecha: 2026-12-31 · Claude Code 2.1.358 · Codex CLI 0.180.0 · Windows Terminal 1.25
 
-**Pendiente:** la prueba con Claude Code y Codex reales. Todo lo de abajo usa agentes falsos que invocan el relé real.
+**Pendiente:** la prueba con Claude Code y Codex en Windows Terminal, y la parte Codex de ChatGPT Desktop. Salvo donde se indica, lo de abajo usa agentes falsos que invocan el relé real.
+
+## Claude Desktop, pestaña Code (aplicación real)
+
+- Los hooks instalados llegan de sesiones reales, sin reiniciar la app.
+- Con la ventana y una sesión reales, un juego falso y sucesos enviados con el relé instalado: el permiso devuelve a Claude Desktop, al confirmarse salta solo al juego, y vuelve al terminar aunque la ventana estuviera minimizada. 9 de 9 comprobaciones.
+- La prueba usó el Monitor 2 como objetivo, porque la ventana estaba allí.
+- Corregido gracias a la app real: la ventana no se localizaba si había una carpeta del Explorador abierta, y un agente que ya trabajaba aparecía en reposo.
 
 ## Motor con reloj falso
 
-59 escenarios en `crates/swap-core/tests/scenarios.rs`: gracia adaptativa, cancelación al escribir en el segundo agente, `Esc`, permisos, modos Todos e Inmediato, cola, lectura en paneles divididos, bloqueo de sesión y cambios manuales.
+67 escenarios en `crates/swap-core/tests/scenarios.rs`: gracia adaptativa, cancelación al escribir en el segundo agente, `Esc`, permisos, modos Todos e Inmediato, cola, lectura en paneles divididos, bloqueo de sesión, cambios manuales, ventanas compartidas, otro monitor y prioridad entre capas.
 
 Se comprobó que detectan errores rompiendo el motor a propósito en 10 puntos. La primera ronda dejó pasar 4 de 8 roturas, entre ellas la del `BUSY` provisional; se añadieron los escenarios que faltaban.
 

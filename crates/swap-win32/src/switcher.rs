@@ -81,10 +81,7 @@ impl Pair {
         if !self.dev.is_valid() {
             return Err(SwitchError::DevGone);
         }
-        // Una ventana minimizada no informa de su monitor.
-        let here = |w: &WindowRef| {
-            window::is_minimized(w.hwnd) || monitor::of_window(w.hwnd) == self.monitor.handle
-        };
+        let here = |w: &WindowRef| monitor::of_window(w.hwnd) == self.monitor.handle;
         if !here(&self.dev) || !here(&self.game) {
             return Err(SwitchError::WrongMonitor);
         }
@@ -166,7 +163,7 @@ pub fn focus_single(target: &WindowInfo, monitor: &Monitor) -> Result<Rung, Swit
     if !own_elevated && target.elevated != Some(false) {
         return Err(SwitchError::Elevated);
     }
-    if !target.minimized && target.monitor != monitor.handle {
+    if target.monitor != monitor.handle {
         return Err(SwitchError::WrongMonitor);
     }
     let origin = window::foreground();
@@ -187,7 +184,7 @@ fn check(dev: &WindowInfo, game: &WindowInfo, target: isize, own_elevated: bool)
     if !own_elevated && [dev, game].iter().any(|w| w.elevated != Some(false)) {
         return Err(SwitchError::Elevated);
     }
-    if [dev, game].iter().any(|w| !w.minimized && w.monitor != target) {
+    if [dev, game].iter().any(|w| w.monitor != target) {
         return Err(SwitchError::WrongMonitor);
     }
     Ok(())
@@ -207,6 +204,7 @@ mod tests {
             monitor,
             rect: Rect { left: 0, top: 0, right: 10, bottom: 10 },
             minimized: false,
+            companion: false,
             elevated,
         }
     }

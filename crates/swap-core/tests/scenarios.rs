@@ -51,7 +51,7 @@ impl Sim {
         self.log.extend(fx.into_iter().map(|f| (self.now - T0, f)));
     }
     fn sig(&mut self, n: &str, signal: Signal) {
-        self.ev(Event::Signal { agent: id(n), sent_at: self.now, signal });
+        self.ev(Event::Signal { agent: id(n), layer: Layer::Hooks, sent_at: self.now, signal });
     }
     fn input(&mut self) {
         self.ev(Event::UserInput { at: self.now });
@@ -425,7 +425,7 @@ fn late_events_are_ignored() {
     let old = s.now;
     s.wait(100);
     s.done("A");
-    s.ev(Event::Signal { agent: id("A"), sent_at: old, signal: Signal::PromptSubmitted });
+    s.ev(Event::Signal { agent: id("A"), layer: Layer::Hooks, sent_at: old, signal: Signal::PromptSubmitted });
     assert_eq!(s.state("A"), DoneUnread);
 }
 
@@ -870,4 +870,127 @@ fn prompt_while_locked_does_not_jump() {
     s.sig("A", Signal::PromptSubmitted); // p. ej. una tarea programada
     s.wait(60_000);
     assert_eq!(s.jumps(), 0);
+}
+
+// ---- Aplicaciones de escritorio ----
+
+/// Dos conversaciones en una sola ventana, como Claude Desktop.
+fn desktop() -> Sim {
+    let mut s = Sim::default();
+    for n in ["A", "B"] {
+        s.ev(Event::Bound { agent: id(n), surface: at("ventana") });
+    }
+    s.ev(Event::Context { place: Place::Dev, focused: Some(at("ventana")), visible: vec![at("ventana")] });
+    s
+}
+
+#[test]
+fn shared_window_reads_only_the_conversation_in_view() {
+    let mut s = desktop();
+    s.prompt("A");
+    s.wait(100);
+    s.done("B"); // otra conversación, que no se ve
+    s.done("A");
+    s.input();
+    s.wait(15_000);
+    assert_eq!((s.state("A"), s.state("B")), (Idle, DoneUnread));
+    s.key(KeyKind::Other);
+    assert_eq!(s.state("B"), DoneUnread);
+    s.cmd(Command::MarkRead { agent: Some(id("B")) });
+    assert_eq!(s.state("B"), Idle);
+}
+
+#[test]
+fn typing_in_a_shared_window_does_not_answer_for_another() {
+    let mut s = desktop();
+    s.prompt("A");
+    s.ask("B", "r1");
+    s.key(KeyKind::Enter);
+    assert_eq!(s.state("B"), WaitingApproval);
+}
+
+#[test]
+fn unknown_conversation_in_view_reads_nothing() {
+    let mut s = desktop();
+    s.done("A");
+    s.done("B");
+    s.input();
+    s.wait(30_000);
+    assert_eq!((s.state("A"), s.state("B")), (DoneUnread, DoneUnread));
+}
+
+#[test]
+fn permission_accepted_with_the_mouse_resumes_with_the_hook() {
+    let mut s = desktop();
+    s.prompt("A");
+    s.wait(300);
+    s.ask("A", "r1");
+    s.wait(20_000);
+    assert_eq!(s.jumps(), 0);
+    s.tool("A", "r1", None);
+    s.wait(3_000);
+    assert_eq!(s.jumps(), 1);
+}
+
+#[test]
+fn agent_on_the_other_monitor_moves_nothing() {
+    let mut s = Sim::playing(Settings::default());
+    s.ev(Event::OnTarget { agent: id("A"), yes: false });
+    s.done("A");
+    s.wait(60_000);
+    assert_eq!((s.returns().len(), s.state("A")), (0, DoneUnread));
+    s.done("B");
+    s.wait(1_500);
+    assert_eq!(s.returns(), ["B"]);
+
+    let mut s = Sim::mode(Mode::All);
+    s.ev(Event::OnTarget { agent: id("B"), yes: false });
+    s.prompt("A");
+    s.wait(400);
+    assert_eq!(s.jumps(), 1);
+}
+
+#[test]
+fn agent_already_working_shows_busy_without_jumping() {
+    let mut s = Sim::default();
+    s.tool("C", "x", None);
+    s.ev(Event::Bound { agent: id("C"), surface: at("C") });
+    assert_eq!(s.state("C"), Busy);
+    s.wait(60_000);
+    assert_eq!(s.jumps(), 0);
+    s.done("C");
+    s.wait(5_000);
+    s.tool("C", "y", Some(s.now - 100)); // se reanuda solo
+    assert_eq!(s.state("C"), Busy);
+}
+
+#[test]
+fn late_tool_after_escape_does_not_revive_the_agent() {
+    let mut s = Sim::default();
+    s.prompt("A");
+    let before = s.now;
+    s.wait(500);
+    s.sig("A", Signal::Interrupted);
+    s.wait(100);
+    s.tool("A", "x", Some(before));
+    assert_eq!(s.state("A"), Idle);
+}
+
+#[test]
+fn weaker_layer_cannot_override_hooks() {
+    let mut s = Sim::default();
+    s.prompt("A");
+    let uia = |s: &mut Sim, n: &str, signal| {
+        s.ev(Event::Signal { agent: id(n), layer: Layer::Uia, sent_at: s.now, signal })
+    };
+    uia(&mut s, "A", Signal::TurnCompleted { background_agents: 0 });
+    uia(&mut s, "A", Signal::SessionEnded);
+    assert_eq!(s.state("A"), Busy);
+    // El chat de la misma aplicación es otro agente y convive con él.
+    uia(&mut s, "chat", Signal::PromptSubmitted);
+    assert_eq!((s.state("A"), s.state("chat")), (Busy, Busy));
+    // Si llegan hooks, mandan ellos.
+    s.sig("chat", Signal::Interrupted);
+    uia(&mut s, "chat", Signal::PromptSubmitted);
+    assert_eq!(s.state("chat"), Idle);
 }
